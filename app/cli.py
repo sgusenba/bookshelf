@@ -23,8 +23,8 @@ def cmd_set_password(args) -> int:
         password = secrets.token_urlsafe(12)
     elif args.password_stdin:
         password = sys.stdin.readline().rstrip(chr(10))
-        if len(password) < 8:
-            print("Use at least 8 characters.", file=sys.stderr)
+        if not password:
+            print("The password is empty.", file=sys.stderr)
             return 1
     else:
         password = getpass.getpass("New password: ")

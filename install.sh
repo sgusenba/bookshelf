@@ -190,15 +190,11 @@ EOF
 
 if ! runuser -u $APP_USER -- $APP_DIR/.venv/bin/bookshelf-admin has-user; then
   say "Creating the login"
-  if [[ -n ${BOOKSHELF_ADMIN_PASSWORD:-} ]]; then
-    printf '%s\n' "$BOOKSHELF_ADMIN_PASSWORD" \
-      | runuser -u $APP_USER -- $APP_DIR/.venv/bin/bookshelf-admin set-password --username admin --password-stdin
-  elif [[ -t 0 ]]; then
-    echo "Choose a password for the user 'admin':"
-    runuser -u $APP_USER -- $APP_DIR/.venv/bin/bookshelf-admin set-password --username admin
-  else
-    pw=$(runuser -u $APP_USER -- $APP_DIR/.venv/bin/bookshelf-admin set-password --username admin --random)
-    echo "Login: admin / $pw   (change it under Settings)"
+  pw=${BOOKSHELF_ADMIN_PASSWORD:-admin}
+  printf '%s\n' "$pw" \
+    | runuser -u $APP_USER -- $APP_DIR/.venv/bin/bookshelf-admin set-password --username admin --password-stdin
+  if [[ $pw == admin ]]; then
+    echo "   Login: admin / admin  (change the password under Settings)"
   fi
 fi
 

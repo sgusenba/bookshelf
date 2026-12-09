@@ -6,11 +6,22 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ENV_FILE = Path("/etc/bookshelf/bookshelf.env")
 
 
+def _env_files() -> tuple[str, ...]:
+    """The system env file, plus ./.env for development if it can be read (the CLI may run from /root)."""
+    files = [str(ENV_FILE)]
+    try:
+        if Path(".env").is_file():
+            files.append(".env")
+    except OSError:
+        pass
+    return tuple(files)
+
+
 class Settings(BaseSettings):
     """Configuration from environment variables (prefix BOOKSHELF_) or the env file."""
 
     model_config = SettingsConfigDict(
-        env_file=(str(ENV_FILE), ".env"),
+        env_file=_env_files(),
         env_prefix="BOOKSHELF_",
         extra="ignore",
     )

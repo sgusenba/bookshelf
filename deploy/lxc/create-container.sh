@@ -9,7 +9,7 @@
 #   CORES=2  MEMORY=2048  SWAP=512  DISK=16
 #   IP=dhcp   or  IP=192.168.1.50/24 GW=192.168.1.1
 #   SKIP_INSTALL=1   only create the container
-#   BOOKSHELF_ADMIN_PASSWORD=...   initial login password (otherwise a random one is printed)
+#   BOOKSHELF_ADMIN_PASSWORD=...   initial login password (default: admin)
 set -euo pipefail
 
 CTID="${CTID:-$(pvesh get /cluster/nextid)}"

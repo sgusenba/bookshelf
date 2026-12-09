@@ -91,7 +91,7 @@ It will:
 7. Run Alembic migrations and seed the reference data (genres, age groups).
 8. Install and enable the systemd units for the web app, the worker and the backup timer.
 9. Configure Caddy with local TLS and print the URL plus how to trust the CA certificate on phones.
-10. Prompt for an admin password on first run.
+10. Create the login `admin` with the default password `admin` (or `BOOKSHELF_ADMIN_PASSWORD`); the user changes it under Settings.
 
 The script is **idempotent**: running it again updates the app (pull, install dependencies, migrate, restart).
 

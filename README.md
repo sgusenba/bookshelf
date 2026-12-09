@@ -39,8 +39,10 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/sgusenba/bookshelf/main/
 ```
 
 The installer sets up PostgreSQL, Tesseract, a Python virtualenv in `/opt/bookshelf`, systemd services,
-nightly backups and Caddy with a local HTTPS certificate. It asks for the password of the user `admin`
-(or prints a random one when there is no terminal).
+nightly backups and Caddy with a local HTTPS certificate.
+
+The login is **`admin` / `admin`**. Change the password under **Settings** after the first login
+(or set `BOOKSHELF_ADMIN_PASSWORD` when installing).
 
 At the end it prints the addresses, e.g. `https://bookshelf.lan` and `https://192.168.1.60`.
 
