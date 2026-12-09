@@ -328,7 +328,7 @@ def gemini_detection(db: Session, detection_id: int, manual: bool = False) -> No
     det = db.get(ScanDetection, detection_id)
     if det is None or det.status in ("accepted", "rejected") or not det.crop_path:
         return
-    if not gemini.configured() or (not manual and not gemini.enabled(db)):
+    if not gemini.configured(db) or (not manual and not gemini.enabled(db)):
         return
     with Image.open(files.abs_path(det.crop_path)) as img:
         img = img.convert("RGB")

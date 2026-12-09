@@ -23,16 +23,33 @@
       {{ _("Add confident matches automatically (otherwise they wait in Review for one tap)") }}
     </label>
 
-    <h4>{{ _("Gemini fallback") }}</h4>
-    {% if gemini_configured %}
+    <button type="submit">{{ _("Save") }}</button>
+  </form>
+</article>
+
+<article id="gemini">
+  <h3>{{ _("Gemini fallback") }}</h3>
+  <p class="small">{{ _("Optional: Google's Gemini reads photos that local recognition could not match. The free tier needs only a Google account.") }}
+    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">{{ _("Get a free API key") }} ↗</a></p>
+  <form method="post" action="/settings/gemini" autocomplete="off">
+    <label>{{ _("API key") }}
+      <input type="password" name="api_key" autocomplete="new-password" spellcheck="false"
+             placeholder="{% if gemini_key_hint %}{{ _('saved ({hint}) – leave empty to keep it', hint=gemini_key_hint) }}{% else %}AIza…{% endif %}">
+    </label>
+    {% if gemini_key_source == "env" %}<p class="muted small">{{ _("The current key comes from /etc/bookshelf/bookshelf.env. A key entered here takes precedence.") }}</p>{% endif %}
+    {% if gemini_key_source == "app" %}<label><input type="checkbox" name="remove_key" value="1"> {{ _("Remove the saved key") }}</label>{% endif %}
+    <div class="grid">
+      <label>{{ _("Model") }}<input name="model" value="{{ gemini_model }}" spellcheck="false"></label>
+      <label>{{ _("Requests per day (max.)") }}<input type="number" name="daily_budget" value="{{ gemini_budget }}" min="{{ gemini_budget_range[0] }}" max="{{ gemini_budget_range[1] }}"></label>
+    </div>
     <label class="switch">
-      <input type="checkbox" role="switch" name="gemini_enabled" value="1" {% if gemini_enabled %}checked{% endif %}>
+      <input type="checkbox" role="switch" name="gemini_enabled" value="1" {% if gemini_enabled %}checked{% endif %} {% if not gemini_configured %}disabled{% endif %}>
       {{ _("Ask Gemini automatically about photos that local recognition could not match") }}
     </label>
+    {% if gemini_configured %}
     <p class="small">{{ _("Used today: {used} of {budget} requests (model {model}).", used=gemini_used, budget=gemini_budget, model=gemini_model) }}</p>
     {% else %}
-    <input type="hidden" name="gemini_enabled" value="">
-    <p class="small">{{ _("Not configured. Add BOOKSHELF_GEMINI_API_KEY (from Google AI Studio) to /etc/bookshelf/bookshelf.env and restart the services.") }}</p>
+    <p class="small muted">{{ _("Enter a key to switch Gemini on.") }}</p>
     {% endif %}
     <p class="flash flash-warn small">{{ _("Privacy: when Gemini is used, the cropped photo of that book is sent to Google. On the free tier, Google may use submitted images to improve its products.") }}</p>
     <button type="submit">{{ _("Save") }}</button>

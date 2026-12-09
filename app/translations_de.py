@@ -286,4 +286,19 @@ DE: dict[str, str] = {
     "Separate": "Trennen",
     "The photo is a separate detection again.": "Das Foto ist wieder eine eigene Erkennung.",
     "{n} combined with earlier photos": "{n} mit früheren Fotos zusammengeführt",
+    "Optional: Google's Gemini reads photos that local recognition could not match. The free tier needs only a Google account.":
+        "Optional: Googles Gemini liest Fotos, die die lokale Erkennung nicht zuordnen konnte. Für die kostenlose Stufe reicht ein Google-Konto.",
+    "Get a free API key": "Kostenlosen API-Schlüssel holen",
+    "API key": "API-Schlüssel",
+    "saved ({hint}) – leave empty to keep it": "gespeichert ({hint}) – leer lassen, um ihn zu behalten",
+    "The current key comes from /etc/bookshelf/bookshelf.env. A key entered here takes precedence.":
+        "Der aktuelle Schlüssel stammt aus /etc/bookshelf/bookshelf.env. Ein hier eingetragener Schlüssel hat Vorrang.",
+    "Remove the saved key": "Gespeicherten Schlüssel entfernen",
+    "Model": "Modell",
+    "Requests per day (max.)": "Anfragen pro Tag (max.)",
+    "Enter a key to switch Gemini on.": "Trage einen Schlüssel ein, um Gemini einzuschalten.",
+    "The daily limit must be between {lo} and {hi}.": "Das Tageslimit muss zwischen {lo} und {hi} liegen.",
+    "Google rejected the key or the model: {error}": "Google hat den Schlüssel oder das Modell abgelehnt: {error}",
+    "Google could not be reached, so the key was saved without a check.":
+        "Google war nicht erreichbar, daher wurde der Schlüssel ungeprüft gespeichert.",
 }

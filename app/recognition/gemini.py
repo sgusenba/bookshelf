@@ -53,12 +53,57 @@ def next_reset() -> datetime:
     return reset if reset > now else reset + timedelta(days=1)
 
 
-def configured() -> bool:
-    return bool(get_settings().gemini_api_key)
+# Key, model and budget can be set on the Settings page; the env file provides the defaults.
+MIN_BUDGET, MAX_BUDGET = 1, 1500
+
+
+def api_key(db: Session) -> str | None:
+    return app_settings.get(db, "gemini_api_key") or get_settings().gemini_api_key or None
+
+
+def key_source(db: Session) -> str | None:
+    """"app" when the key was entered on the Settings page, "env" when it comes from the env file."""
+    if app_settings.get(db, "gemini_api_key"):
+        return "app"
+    return "env" if get_settings().gemini_api_key else None
+
+
+def model(db: Session) -> str:
+    return app_settings.get(db, "gemini_model") or get_settings().gemini_model
+
+
+def daily_budget(db: Session) -> int:
+    value = app_settings.get(db, "gemini_daily_budget")
+    return int(value) if value else get_settings().gemini_daily_budget
+
+
+def configured(db: Session) -> bool:
+    return bool(api_key(db))
 
 
 def enabled(db: Session) -> bool:
-    return configured() and bool(app_settings.get(db, "gemini_enabled"))
+    return configured(db) and bool(app_settings.get(db, "gemini_enabled"))
+
+
+class InvalidKey(Exception):  # noqa: N818
+    pass
+
+
+def check_key(key: str, model_name: str) -> None:
+    """Ask Google whether the key works for this model (costs no request from the daily budget).
+
+    Raises InvalidKey when Google rejects key or model; network problems raise OSError-like errors.
+    """
+    from google import genai
+    from google.genai import errors, types
+
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=10_000))
+    try:
+        client.models.get(model=model_name)
+    except errors.ClientError as exc:
+        if getattr(exc, "code", None) == 429:
+            return  # the key works, it is only rate-limited right now
+        raise InvalidKey(str(exc)[:200]) from exc
 
 
 def usage_today(db: Session) -> int:
@@ -68,7 +113,7 @@ def usage_today(db: Session) -> int:
 
 def _reserve(db: Session) -> bool:
     """Atomically count one request against today's budget; False when the budget is used up."""
-    budget = get_settings().gemini_daily_budget
+    budget = daily_budget(db)
     row = db.execute(
         text(
             "INSERT INTO gemini_usage (day, count) VALUES (:day, 1) "
@@ -92,8 +137,8 @@ def _throttle() -> None:
 
 
 def recognize(db: Session, image_bytes: bytes) -> GeminiBook:
-    settings = get_settings()
-    if not settings.gemini_api_key:
+    key = api_key(db)
+    if not key:
         raise RuntimeError("Gemini API key not configured")
     if not _reserve(db):
         raise QuotaExhausted(next_reset(), "daily Gemini budget used up")
@@ -102,10 +147,10 @@ def recognize(db: Session, image_bytes: bytes) -> GeminiBook:
     from google import genai
     from google.genai import errors, types
 
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = genai.Client(api_key=key)
     try:
         response = client.models.generate_content(
-            model=settings.gemini_model,
+            model=model(db),
             contents=[types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"), PROMPT],
             config=types.GenerateContentConfig(
                 response_mime_type="application/json", response_schema=GeminiBook, temperature=0,

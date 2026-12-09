@@ -346,3 +346,48 @@ def test_independent_photos_strengthen_the_same_candidate(db):
     pipeline.merge_detections(db, c, d)
     assert c.confidence == 0.7
     db.rollback()
+
+
+def test_gemini_can_be_configured_in_the_app(client, db, monkeypatch):
+    from app.recognition import gemini
+    from app.services import app_settings
+
+    checked = []
+
+    def fake_check(key, model):
+        checked.append((key, model))
+        if key == "bad-key-123456":
+            raise gemini.InvalidKey("API key not valid")
+
+    monkeypatch.setattr(gemini, "check_key", fake_check)
+    assert not gemini.configured(db)
+    assert "Enter a key to switch Gemini on." in client.get("/settings").text
+
+    r = client.post("/settings/gemini", data={"api_key": "bad-key-123456", "model": "gemini-flash-latest",
+                                               "daily_budget": "20", "gemini_enabled": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert not gemini.configured(db)
+    assert "Google rejected the key" in client.get("/settings").text
+
+    client.post("/settings/gemini", data={"api_key": "AIzaSecretKeyABCD", "model": "gemini-flash-lite-latest",
+                                          "daily_budget": "50", "gemini_enabled": "1"})
+    db.expire_all()
+    assert gemini.api_key(db) == "AIzaSecretKeyABCD" and gemini.key_source(db) == "app"
+    assert gemini.model(db) == "gemini-flash-lite-latest" and gemini.daily_budget(db) == 50
+    assert gemini.enabled(db)
+    page = client.get("/settings").text
+    assert "AIzaSecretKeyABCD" not in page
+    assert "…ABCD" in page, page[page.find("API key"):page.find("API key") + 600]
+    assert " of 50 requests" in page  # earlier tests may have used some of today's budget
+
+    # An empty key field keeps the saved key; the budget is range-checked
+    client.post("/settings/gemini", data={"api_key": "", "model": "gemini-flash-lite-latest", "daily_budget": "0"})
+    db.expire_all()
+    assert gemini.daily_budget(db) == 50 and gemini.api_key(db) == "AIzaSecretKeyABCD"
+
+    client.post("/settings/gemini", data={"remove_key": "1", "model": "gemini-flash-latest", "daily_budget": "20",
+                                          "gemini_enabled": "1"})
+    db.expire_all()
+    assert not gemini.configured(db) and not gemini.enabled(db)
+    assert app_settings.get(db, "gemini_model") is None and app_settings.get(db, "gemini_daily_budget") is None

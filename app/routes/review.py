@@ -35,7 +35,7 @@ def review(request: Request, status: str = "open", db: Session = Depends(get_db)
     status = status if status in TABS else "open"
     return render(
         request, "review.html", db=db, detections=pipeline.open_detections(db, status), tab=status,
-        tabs=TABS, gemini_on=gemini.enabled(db), gemini_configured=gemini.configured(),
+        tabs=TABS, gemini_on=gemini.enabled(db), gemini_configured=gemini.configured(db),
     )
 
 
@@ -123,7 +123,7 @@ def search_again(request: Request, det_id: int, q: str = Form(""), db: Session =
 def ask_gemini(request: Request, det_id: int, db: Session = Depends(get_db)):
     det = _detection(db, det_id)
     _ = tr(request)
-    if not gemini.configured():
+    if not gemini.configured(db):
         flash(request, _("Gemini is not configured (no API key)."), "error")
     elif jobs.pending_exists(db, "gemini_detection", "detection_id", det.id):
         flash(request, _("Already queued for Gemini."), "info")

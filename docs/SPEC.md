@@ -235,8 +235,8 @@ Indexes: trigram GIN on `books.search_text` and `authors.name`; plain index on `
 - **What it gets:** the cropped spine/cover image (downscaled, ~1024 px longest side, EXIF stripped), never the full photo library.
 - **What it returns:** structured JSON: `title`, `authors`, `publisher`, `isbn` (if visible), `language`, `confidence`. This then goes through the normal candidate search and scoring (R7 step 2.4–2.5); Gemini's answer is never saved as a book without the lookup.
 - **Limits:** a configurable daily budget (default 20 requests/day, the lowest reported free limit) and requests-per-minute throttle in the worker. When the budget is used up, or on HTTP 429, jobs wait until the next day instead of failing.
-- **Model:** configurable (`GEMINI_MODEL`), defaulting to the current free-tier Flash model.
-- **Setup:** API key from Google AI Studio in `/etc/bookshelf/bookshelf.env` (`BOOKSHELF_GEMINI_API_KEY`). With no key set, the recognizer is disabled and the app works as before.
+- **Model:** configurable on the Settings page (default from `BOOKSHELF_GEMINI_MODEL`: the current free-tier Flash model).
+- **Setup:** API key from Google AI Studio, entered on the Settings page (checked against Google when saved, stored in the database, only its last 4 characters are ever shown) or set as `BOOKSHELF_GEMINI_API_KEY` in `/etc/bookshelf/bookshelf.env`; a key from the Settings page wins. The daily limit is set there too. With no key, the recognizer is disabled and the app works as before.
 - **Privacy:** on the free tier, Google may use submitted images to improve its products. The settings page says this next to the on/off switch.
 
 ## 5. Open questions

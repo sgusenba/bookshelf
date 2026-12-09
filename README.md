@@ -75,13 +75,16 @@ connection.
 
 | Variable | Default | |
 |---|---|---|
-| `BOOKSHELF_GEMINI_API_KEY` | – | Key from [Google AI Studio](https://aistudio.google.com/apikey); then switch Gemini on under Settings |
-| `BOOKSHELF_GEMINI_MODEL` | `gemini-flash-latest` | |
-| `BOOKSHELF_GEMINI_DAILY_BUDGET` | `20` | Requests per day; jobs wait for the next day when it is used up |
+| `BOOKSHELF_GEMINI_API_KEY` | – | Default key; easier: enter it under **Settings → Gemini fallback** (that one wins) |
+| `BOOKSHELF_GEMINI_MODEL` | `gemini-flash-latest` | Default; can be changed under Settings |
+| `BOOKSHELF_GEMINI_DAILY_BUDGET` | `20` | Default requests per day (changeable under Settings); jobs wait for the next day when it is used up |
 | `BOOKSHELF_GOOGLE_BOOKS_API_KEY` | – | Optional, for higher Google Books limits |
 | `BOOKSHELF_SCAN_RETENTION_DAYS` | `30` | Processed scan photos are deleted after this many days |
 | `BOOKSHELF_MATCH_THRESHOLD` / `BOOKSHELF_REVIEW_THRESHOLD` | `0.85` / `0.5` | Confidence for *matched* / *unsure* |
 | `BOOKSHELF_TESSERACT_LANGS` | `deu+eng` | |
+
+Gemini: get a free key at [Google AI Studio](https://aistudio.google.com/apikey), paste it under
+**Settings → Gemini fallback** (it is checked with Google when saved and never shown again), then switch Gemini on.
 
 Privacy: with Gemini switched on, the cropped photo of an unsure book is sent to Google. On the free tier
 Google may use it to improve its products. Everything else stays local, apart from the ISBN and search
