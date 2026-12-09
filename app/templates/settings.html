@@ -27,6 +27,44 @@
   </form>
 </article>
 
+<article id="local">
+  <h3>{{ _("Local image recognition") }}</h3>
+  <p class="small">{{ _("A vision model running on this server reads photos that text recognition could not match, before Gemini is asked. Nothing leaves your network. It uses the CPU, so each photo takes a while; it runs in the background.") }}</p>
+  {% set st = local.status %}
+  <p>{{ _("Service (Ollama)") }}:
+    {% if st.reachable %}<span class="chip ok">{{ _("running") }}</span> <small class="muted">{{ st.version }}</small>
+    {% else %}<span class="chip error">{{ _("not running") }}</span>{% endif %}
+  </p>
+  {% if not st.reachable %}
+  <p class="small muted">{{ _("Install it on the server with: BOOKSHELF_LOCAL_AI=yes bookshelf-update") }}</p>
+  {% else %}
+  {% if st.models %}
+  <ul class="small">{% for name, size in st.models.items() %}<li>{{ name }} <small class="muted">({{ (size / 1e9)|round(1) }} GB)</small>{% if name == local.model or name == local.model ~ ":latest" %} · <strong>{{ _("in use") }}</strong>{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="small muted">{{ _("No model downloaded yet.") }}</p>{% endif %}
+  {% for m in local.pulling %}<p class="small"><span class="chip" aria-busy="true">{{ _("downloading {model}…", model=m) }}</span></p>{% endfor %}
+  <form method="post" action="/settings/local">
+    <label>{{ _("Model") }}
+      <select name="model">
+        {% set names = st.models.keys()|list %}
+        {% if local.model not in names and local.model ~ ":latest" not in names %}<option value="{{ local.model }}" selected>{{ local.model }} ({{ _("not downloaded") }})</option>{% endif %}
+        {% for name in names %}<option value="{{ name }}" {% if name == local.model or name == local.model ~ ":latest" %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="switch">
+      <input type="checkbox" role="switch" name="local_enabled" value="1" {% if local.enabled %}checked{% endif %}>
+      {{ _("Ask the local model automatically about photos that text recognition could not match") }}
+    </label>
+    {% if local.enabled and not local.installed %}<p class="flash flash-warn small">{{ _("Switched on, but the model is not downloaded yet.") }}</p>{% endif %}
+    <button type="submit">{{ _("Save") }}</button>
+  </form>
+  <form method="post" action="/settings/local/pull" class="search-again">
+    <input name="model" value="{{ local.default_model }}" aria-label="{{ _('Model to download') }}" spellcheck="false">
+    <button class="secondary small">{{ _("Download model") }}</button>
+  </form>
+  <p class="muted small">{{ _("Other models: see ollama.com/library (vision models only).") }}</p>
+  {% endif %}
+</article>
+
 <article id="gemini">
   <h3>{{ _("Gemini fallback") }}</h3>
   <p class="small">{{ _("Optional: Google's Gemini reads photos that local recognition could not match. The free tier needs only a Google account.") }}

@@ -7,7 +7,8 @@ local network and works on desktop and phone browsers, in German and English.
 - **Add books** by hand, by ISBN (typed, scanned live with the phone camera, or from a photo of the barcode),
   or from photos of covers and shelf rows. Photos are processed in the background and land in a review queue.
 - **Book data** comes from Open Library, Google Books and the Deutsche Nationalbibliothek.
-- **Optional Gemini fallback** (free tier) for photos that local text recognition cannot match.
+- **Local image recognition model** (runs on your server via Ollama, nothing leaves the network) and an
+  **optional Gemini fallback** (free tier) for photos that text recognition cannot match.
 
 See [docs/SPEC.md](docs/SPEC.md) for the specification and [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
 for the plan.
@@ -16,7 +17,8 @@ for the plan.
 
 ### On Proxmox VE (recommended)
 
-Run on the Proxmox host as root. It creates an unprivileged Debian container (2 cores, 2 GB RAM, 16 GB disk)
+Run on the Proxmox host as root. It creates an unprivileged Debian container (4 cores, 6 GB RAM, 24 GB disk, room
+for the local image recognition model; `LOCAL_AI=no` gives a small one with 2 cores, 2 GB RAM, 16 GB disk)
 and installs Bookshelf in it:
 
 ```bash
@@ -30,7 +32,7 @@ CTID=106 IP=192.168.1.60/24 GW=192.168.1.1 bash -c "$(curl -fsSL https://raw.git
 ```
 
 All options: `CTID`, `CT_HOSTNAME`, `STORAGE`, `TEMPLATE_STORAGE`, `BRIDGE`, `CORES`, `MEMORY`, `SWAP`, `DISK`,
-`IP`, `GW`, `BOOKSHELF_ADMIN_PASSWORD`, `SKIP_INSTALL=1`.
+`IP`, `GW`, `LOCAL_AI=yes|no`, `BOOKSHELF_ADMIN_PASSWORD`, `SKIP_INSTALL=1`.
 
 ### In an existing Debian 12/13 container or VM
 
@@ -82,6 +84,11 @@ connection.
 | `BOOKSHELF_SCAN_RETENTION_DAYS` | `30` | Processed scan photos are deleted after this many days |
 | `BOOKSHELF_MATCH_THRESHOLD` / `BOOKSHELF_REVIEW_THRESHOLD` | `0.85` / `0.5` | Confidence for *matched* / *unsure* |
 | `BOOKSHELF_TESSERACT_LANGS` | `deu+eng` | |
+
+Local model: installed automatically when the container has at least 5.5 GB RAM (the Proxmox script creates
+one with 4 cores and 6 GB). Status, model choice and downloads: **Settings → Local image recognition**.
+To add it to an existing container, give it more memory in Proxmox and run `BOOKSHELF_LOCAL_AI=yes bookshelf-update`.
+It runs on the CPU, so it is slow but works in the background; it is asked before Gemini.
 
 Gemini: get a free key at [Google AI Studio](https://aistudio.google.com/apikey), paste it under
 **Settings → Gemini fallback** (it is checked with Google when saved and never shown again), then switch Gemini on.

@@ -31,14 +31,13 @@ def enqueue(
     return job
 
 
-def claim(db: Session) -> Job | None:
-    job = db.scalar(
-        select(Job)
-        .where(Job.status == "queued", Job.run_after <= func.now())
-        .order_by(Job.run_after, Job.id)
-        .limit(1)
-        .with_for_update(skip_locked=True)
-    )
+def claim(db: Session, only: frozenset[str] | None = None, exclude: frozenset[str] | None = None) -> Job | None:
+    stmt = select(Job).where(Job.status == "queued", Job.run_after <= func.now())
+    if only:
+        stmt = stmt.where(Job.kind.in_(only))
+    if exclude:
+        stmt = stmt.where(Job.kind.not_in(exclude))
+    job = db.scalar(stmt.order_by(Job.run_after, Job.id).limit(1).with_for_update(skip_locked=True))
     if job is None:
         db.rollback()
         return None

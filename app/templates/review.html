@@ -31,7 +31,9 @@
       {% elif d.status == "no_match" %}<span class="chip error">{{ _("Not found") }}</span>
       {% elif d.status == "accepted" %}<span class="chip">{{ _("Added") }}</span>
       {% else %}<span class="chip">{{ _("Rejected") }}</span>{% endif %}
-      <small class="muted">{{ _({"barcode": "barcode", "spine": "spine", "cover": "cover"}[d.kind]) }} · {{ _("confidence") }} {{ pct(d.confidence) }}{% if d.gemini_used %} · Gemini{% endif %}</small>
+      <small class="muted">{{ _({"barcode": "barcode", "spine": "spine", "cover": "cover"}[d.kind]) }} · {{ _("confidence") }} {{ pct(d.confidence) }}{% if d.local_used %} · {{ _("local model") }}{% endif %}{% if d.gemini_used %} · Gemini{% endif %}</small>
+      {% if d.id in pending_local %}<small class="chip" aria-busy="true">{{ _("local model is reading…") }}</small>{% endif %}
+      {% if d.id in pending_gemini %}<small class="chip" aria-busy="true">{{ _("asking Gemini…") }}</small>{% endif %}
     </p>
     {% if d.merged %}
     <details class="merged">
@@ -47,6 +49,7 @@
     </details>
     {% endif %}
     {% if d.ocr_text %}<p class="ocr" title="{{ _('Text read from the photo') }}">“{{ d.ocr_text[:200] }}”</p>{% endif %}
+    {% if d.local_result and d.local_result.title %}<p class="small">{{ _("Local model") }}: <strong>{{ d.local_result.title }}</strong>{% if d.local_result.authors %} — {{ d.local_result.authors|join(", ") }}{% endif %}</p>{% endif %}
     {% if d.gemini_result and d.gemini_result.title %}<p class="small">Gemini: <strong>{{ d.gemini_result.title }}</strong>{% if d.gemini_result.authors %} — {{ d.gemini_result.authors|join(", ") }}{% endif %}</p>{% endif %}
 
     {% if d.status == "accepted" and d.book_id %}
@@ -78,6 +81,9 @@
         <button class="secondary small">{{ _("Search") }}</button>
       </form>
       <a href="/review/{{ d.id }}/manual" role="button" class="secondary outline small">{{ _("Enter manually") }}</a>
+      {% if local_ready %}
+      <form method="post" action="/review/{{ d.id }}/local"><button class="secondary outline small" {% if not d.crop_path or d.id in pending_local %}disabled{% endif %}>{{ _("Ask local model") }}</button></form>
+      {% endif %}
       {% if gemini_configured %}
       <form method="post" action="/review/{{ d.id }}/gemini"><button class="secondary outline small" {% if not d.crop_path %}disabled{% endif %}>{{ _("Ask Gemini") }}</button></form>
       {% endif %}

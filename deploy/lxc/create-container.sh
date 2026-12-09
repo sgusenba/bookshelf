@@ -6,7 +6,9 @@
 #
 # Settings (environment variables, all optional):
 #   CTID=106  HOSTNAME=bookshelf  STORAGE=local-lvm  TEMPLATE_STORAGE=local  BRIDGE=vmbr0
-#   CORES=2  MEMORY=2048  SWAP=512  DISK=16
+#   CORES=4  MEMORY=6144  SWAP=1024  DISK=24
+#   LOCAL_AI=yes    local image recognition model (Ollama, ~3 GB); LOCAL_AI=no for a small container
+#                   (then e.g. CORES=2 MEMORY=2048 DISK=16 is enough)
 #   IP=dhcp   or  IP=192.168.1.50/24 GW=192.168.1.1
 #   SKIP_INSTALL=1   only create the container
 #   BOOKSHELF_ADMIN_PASSWORD=...   initial login password (default: admin)
@@ -17,10 +19,12 @@ CT_HOSTNAME="${HOSTNAME_CT:-${CT_HOSTNAME:-bookshelf}}"
 STORAGE="${STORAGE:-local-lvm}"
 TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-local}"
 BRIDGE="${BRIDGE:-vmbr0}"
-CORES="${CORES:-2}"
-MEMORY="${MEMORY:-2048}"
-SWAP="${SWAP:-512}"
-DISK="${DISK:-16}"
+LOCAL_AI="${LOCAL_AI:-yes}"
+if [[ $LOCAL_AI == yes ]]; then
+  CORES="${CORES:-4}"; MEMORY="${MEMORY:-6144}"; SWAP="${SWAP:-1024}"; DISK="${DISK:-24}"
+else
+  CORES="${CORES:-2}"; MEMORY="${MEMORY:-2048}"; SWAP="${SWAP:-512}"; DISK="${DISK:-16}"
+fi
 IP="${IP:-dhcp}"
 GW="${GW:-}"
 RAW_BASE="${BOOKSHELF_RAW_BASE:-https://raw.githubusercontent.com/sgusenba/bookshelf/main}"
@@ -76,7 +80,7 @@ fi
 
 echo "==> Installing Bookshelf inside the container"
 pct exec "$CTID" -- bash -c "apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null"
-pct exec "$CTID" -- env BOOKSHELF_ADMIN_PASSWORD="${BOOKSHELF_ADMIN_PASSWORD:-}" \
+pct exec "$CTID" -- env BOOKSHELF_ADMIN_PASSWORD="${BOOKSHELF_ADMIN_PASSWORD:-}" BOOKSHELF_LOCAL_AI="$LOCAL_AI" \
   bash -c "curl -fsSL $RAW_BASE/install.sh -o /root/install-bookshelf.sh && bash /root/install-bookshelf.sh"
 
 ip=$(pct exec "$CTID" -- hostname -I | awk '{print $1}')

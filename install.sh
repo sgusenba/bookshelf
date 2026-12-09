@@ -11,7 +11,10 @@
 #   BOOKSHELF_BRANCH     branch to install (default: main)
 #   BOOKSHELF_SRC        install from this local directory instead of git (development)
 #   BOOKSHELF_HOSTNAMES  names/IPs for the HTTPS certificate (default: hostname, hostname.lan, IPs)
-#   BOOKSHELF_ADMIN_PASSWORD  initial login password (default: prompt, or random if no terminal)
+#   BOOKSHELF_ADMIN_PASSWORD  initial login password (default: admin)
+#   BOOKSHELF_LOCAL_AI   yes | no | auto (default): local image recognition model via Ollama;
+#                        auto installs it when the container has at least 5.5 GB RAM
+#   BOOKSHELF_LOCAL_MODEL  vision model to download (default: the app's default, see app/config.py)
 set -euo pipefail
 
 # Proxmox's Debian templates set LANG=en_US.UTF-8 without generating it; C.UTF-8 always exists.
@@ -23,6 +26,7 @@ CONF_FILE=/etc/bookshelf/install.conf
 _env_repo=${BOOKSHELF_REPO:-}
 _env_branch=${BOOKSHELF_BRANCH:-}
 _env_hosts=${BOOKSHELF_HOSTNAMES:-}
+_env_local=${BOOKSHELF_LOCAL_AI:-}
 if [[ -r $CONF_FILE ]]; then
   # shellcheck disable=SC1090
   source "$CONF_FILE"
@@ -30,6 +34,7 @@ fi
 [[ -n $_env_repo ]] && BOOKSHELF_REPO=$_env_repo
 [[ -n $_env_branch ]] && BOOKSHELF_BRANCH=$_env_branch
 [[ -n $_env_hosts ]] && BOOKSHELF_HOSTNAMES=$_env_hosts
+[[ -n $_env_local ]] && BOOKSHELF_LOCAL_AI=$_env_local
 
 REPO="${BOOKSHELF_REPO:-https://github.com/sgusenba/bookshelf.git}"
 BRANCH="${BOOKSHELF_BRANCH:-main}"
@@ -40,6 +45,12 @@ ETC_DIR=/etc/bookshelf
 ENV_FILE=$ETC_DIR/bookshelf.env
 APP_USER=bookshelf
 DB_NAME=bookshelf
+OLLAMA_VERSION=0.40.21
+LOCAL_AI="${BOOKSHELF_LOCAL_AI:-auto}"
+if [[ $LOCAL_AI == auto ]]; then
+  mem_kb=$(awk '/^MemTotal/ {print $2}' /proc/meminfo)
+  if (( mem_kb >= 5500000 )); then LOCAL_AI=yes; else LOCAL_AI=no; fi
+fi
 
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*" >&2; }
@@ -60,7 +71,7 @@ apt-get install -y -qq --no-install-recommends \
   python3 python3-venv \
   postgresql postgresql-contrib \
   tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng \
-  caddy
+  caddy zstd
 
 say "Creating user and directories"
 id -u $APP_USER >/dev/null 2>&1 || useradd --system --home-dir $DATA_DIR --shell /usr/sbin/nologin $APP_USER
@@ -149,9 +160,32 @@ runuser -u $APP_USER -- $APP_DIR/.venv/bin/bookshelf-admin seed
 say "Installing services"
 install -m 644 $APP_DIR/deploy/systemd/*.service $APP_DIR/deploy/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --quiet bookshelf-web bookshelf-worker bookshelf-backup.timer
-systemctl restart bookshelf-web bookshelf-worker
+systemctl enable --quiet bookshelf-web bookshelf-worker bookshelf-vision bookshelf-backup.timer
+systemctl restart bookshelf-web bookshelf-worker bookshelf-vision
 systemctl start bookshelf-backup.timer
+
+if [[ $LOCAL_AI == yes ]]; then
+  say "Local image recognition (Ollama $OLLAMA_VERSION)"
+  if [[ "$(/opt/ollama/bin/ollama --version 2>/dev/null | awk '{print $NF}')" != "$OLLAMA_VERSION" ]]; then
+    tmp=$(mktemp -d)
+    curl -fsSL -o "$tmp/ollama.tar.zst" \
+      "https://github.com/ollama/ollama/releases/download/v$OLLAMA_VERSION/ollama-linux-amd64.tar.zst"
+    rm -rf /opt/ollama && mkdir -p /opt/ollama
+    tar --zstd -xf "$tmp/ollama.tar.zst" -C /opt/ollama
+    rm -rf "$tmp" /opt/ollama/lib/ollama/cuda_* /opt/ollama/lib/ollama/rocm*   # CPU only in this container
+  fi
+  id -u ollama >/dev/null 2>&1 || useradd --system --home-dir /var/lib/ollama --create-home --shell /usr/sbin/nologin ollama
+  systemctl enable --quiet ollama
+  systemctl restart ollama
+  model="${BOOKSHELF_LOCAL_MODEL:-$(cd $APP_DIR && .venv/bin/python -c 'from app.config import Settings; print(Settings.model_fields["local_ai_model"].default)')}"
+  for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break; sleep 1; done
+  if ! /opt/ollama/bin/ollama list 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx "$model"; then
+    echo "   downloading the model $model (a few GB, this takes a while)..."
+    /opt/ollama/bin/ollama pull "$model" || warn "model download failed; retry under Settings -> Local image recognition"
+  fi
+else
+  systemctl disable --now --quiet ollama 2>/dev/null || true
+fi
 
 cat > /usr/local/bin/bookshelf-update <<'EOF'
 #!/usr/bin/env bash
@@ -186,6 +220,7 @@ cat > $CONF_FILE <<EOF
 BOOKSHELF_REPO="$REPO"
 BOOKSHELF_BRANCH="$BRANCH"
 BOOKSHELF_HOSTNAMES="$BOOKSHELF_HOSTNAMES"
+BOOKSHELF_LOCAL_AI="$LOCAL_AI"
 EOF
 
 if ! runuser -u $APP_USER -- $APP_DIR/.venv/bin/bookshelf-admin has-user; then

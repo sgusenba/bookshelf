@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-flash-latest"
     gemini_daily_budget: int = 20
     gemini_rpm: int = 5
+    # Optional local vision model served by Ollama on this machine.
+    local_ai_url: str = "http://127.0.0.1:11434"
+    # Smallest model that answers directly (the plain qwen3-vl tags "think" first and run out of tokens).
+    local_ai_model: str = "qwen3-vl:2b-instruct"
+    local_ai_timeout: float = 900.0
 
     # Housekeeping
     scan_retention_days: int = 30

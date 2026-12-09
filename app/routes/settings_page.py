@@ -4,9 +4,9 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.models import Book, User
-from app.recognition import gemini, ocr
-from app.services import app_settings
+from app.models import Book, Job, User
+from app.recognition import gemini, local_vlm, ocr
+from app.services import app_settings, jobs
 from app.services.auth import authenticate, hash_password
 from app.web import flash, redirect, render, require_login, tr
 
@@ -19,6 +19,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
     backups = sorted(settings.backups_dir.glob("*.dump"), reverse=True)[:5] if settings.backups_dir.exists() else []
     return render(
         request, "settings.html", db=db,
+        local=_local_context(db),
         gemini_configured=gemini.configured(db),
         gemini_key_source=gemini.key_source(db),
         gemini_key_hint=_key_hint(gemini.api_key(db)),
@@ -34,6 +35,44 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         ca_available=(settings.data_dir / "caddy-root.crt").exists(),
         retention_days=settings.scan_retention_days,
     )
+
+
+def _local_context(db: Session) -> dict:
+    st = local_vlm.status(force=True)
+    pulling = [j.payload.get("model") for j in db.scalars(
+        select(Job).where(Job.kind == "local_pull", Job.status.in_(["queued", "running"])))]
+    return {
+        "status": st, "model": local_vlm.model(db), "installed": local_vlm.installed(db, st),
+        "enabled": bool(app_settings.get(db, "local_enabled")), "pulling": pulling,
+        "default_model": get_settings().local_ai_model,
+    }
+
+
+@router.post("/settings/local")
+def save_local(request: Request, model: str = Form(""), local_enabled: str = Form(""),
+               db: Session = Depends(get_db)):
+    model = model.strip() or get_settings().local_ai_model
+    app_settings.set_value(db, "local_model", model if model != get_settings().local_ai_model else None)
+    app_settings.set_value(db, "local_enabled", local_enabled == "1")
+    flash(request, tr(request)("Settings saved."), "success")
+    return redirect("/settings#local")
+
+
+@router.post("/settings/local/pull")
+def pull_local(request: Request, model: str = Form(""), db: Session = Depends(get_db)):
+    _ = tr(request)
+    model = model.strip()
+    if not model or not all(c.isalnum() or c in ":._-/" for c in model):
+        flash(request, _("Please enter a model name like {example}.", example=get_settings().local_ai_model), "error")
+    elif not local_vlm.status(force=True).reachable:
+        flash(request, _("The local model service (Ollama) is not running on this server."), "error")
+    elif jobs.pending_exists(db, "local_pull", "model", model):
+        flash(request, _("This model is already being downloaded."), "info")
+    else:
+        jobs.enqueue(db, "local_pull", {"model": model}, max_attempts=2)
+        flash(request, _("Downloading {model} in the background. This can take a while (several GB).", model=model),
+              "success")
+    return redirect("/settings#local")
 
 
 def _key_hint(key: str | None) -> str | None:

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import ScanCandidate, ScanDetection
-from app.recognition import gemini, pipeline
+from app.recognition import gemini, local_vlm, pipeline
 from app.routes.books import render_form
 from app.services import books as booksvc
 from app.services import jobs
@@ -30,12 +30,23 @@ def _candidate(det: ScanDetection, cand_id: int) -> ScanCandidate:
     return cand
 
 
+def _pending(db: Session, kind: str) -> set[int]:
+    from sqlalchemy import select
+
+    from app.models import Job
+
+    rows = db.scalars(select(Job.payload).where(Job.kind == kind, Job.status.in_(["queued", "running"])))
+    return {p.get("detection_id") for p in rows}
+
+
 @router.get("/review")
 def review(request: Request, status: str = "open", db: Session = Depends(get_db)):
     status = status if status in TABS else "open"
     return render(
         request, "review.html", db=db, detections=pipeline.open_detections(db, status), tab=status,
         tabs=TABS, gemini_on=gemini.enabled(db), gemini_configured=gemini.configured(db),
+        local_ready=local_vlm.installed(db), pending_local=_pending(db, "local_detection"),
+        pending_gemini=_pending(db, "gemini_detection"),
     )
 
 
@@ -143,3 +154,18 @@ def separate(request: Request, det_id: int, db: Session = Depends(get_db)):
         db.commit()
         flash(request, tr(request)("The photo is a separate detection again."), "success")
     return redirect(f"/review#det-{primary_id or det.id}")
+
+
+@router.post("/review/{det_id}/local")
+def ask_local(request: Request, det_id: int, db: Session = Depends(get_db)):
+    det = _detection(db, det_id)
+    _ = tr(request)
+    if not local_vlm.installed(db):
+        flash(request, _("The local model is not installed or not running."), "error")
+    elif jobs.pending_exists(db, "local_detection", "detection_id", det.id):
+        flash(request, _("Already queued for the local model."), "info")
+    else:
+        jobs.enqueue(db, "local_detection", {"detection_id": det.id, "manual": True}, max_attempts=3)
+        flash(request, _("Queued for the local model. It runs on this server's CPU and can take a few minutes."),
+              "success")
+    return redirect(f"/review#det-{det.id}")
