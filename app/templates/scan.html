@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros.html" import cover %}
 {% block title %}{{ _("Scan") }} · {{ _("Bookshelf") }}{% endblock %}
-{% block head %}<script src="/static/vendor/html5-qrcode.min.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/vendor/barcode-detector.min.js" defer></script>{% endblock %}
 {% block content %}
 <h1>{{ _("Add by ISBN") }}</h1>
 
@@ -13,9 +13,17 @@
 {% endif %}
 
 <section id="scanner" data-rapid="{{ 1 if rapid else 0 }}"
+         data-wasm="/static/vendor/zxing_reader.wasm"
          data-msg-denied="{{ _('Camera access was blocked. Use the photo button below, or allow camera access for this site.') }}"
-         data-msg-insecure="{{ _('Live scanning needs HTTPS. Use the photo button below instead.') }}">
-  <div id="reader" hidden></div>
+         data-msg-insecure="{{ _('Live scanning needs HTTPS. Use the photo button below instead.') }}"
+         data-msg-failed="{{ _('The camera could not be started. Use the photo button below instead.') }}"
+         data-msg-not-isbn="{{ _('Barcode {code} is not an ISBN. Look for the barcode starting with 978 or 979.') }}"
+         data-msg-reading="{{ _('Reading the barcode…') }}">
+  <div id="reader" hidden>
+    <video id="scan-video" muted playsinline autoplay></video>
+    <div class="scan-guide" aria-hidden="true"></div>
+    <button type="button" id="torch" class="secondary" aria-pressed="false" hidden title="{{ _('Light') }}">💡</button>
+  </div>
   <button type="button" id="start-scan" class="big-button">▥ {{ _("Scan barcode") }}</button>
   <button type="button" id="stop-scan" class="secondary outline" hidden>{{ _("Stop camera") }}</button>
   <p id="scan-status" class="muted" role="status"></p>

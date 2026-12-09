@@ -39,7 +39,7 @@ It runs in an LXC container on the local network and works in desktop and mobile
 | Database | **PostgreSQL** (Debian's packaged version) | See §1.3. |
 | ORM / migrations | SQLAlchemy 2 + Alembic | Versioned schema; the install/update script runs migrations. |
 | Background jobs | Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED`, table `jobs`) | No Redis/RabbitMQ needed; one less service. |
-| Barcode (browser) | `html5-qrcode` (uses the native `BarcodeDetector` where available) | Live scanning from the phone camera. |
+| Barcode (browser) | `BarcodeDetector` API: native where available (Chrome on Android), otherwise the `barcode-detector` ponyfill on zxing-wasm | Decodes the ISBN on the phone (live camera or photo) and sends only the number; photos are uploaded only if the phone cannot read them. |
 | Barcode (server) | `zxing-cpp` (Python bindings) | Decodes barcodes from uploaded photos. Works when live scanning fails. |
 | OCR | Tesseract (`deu` + `eng` language packs); PaddleOCR as optional upgrade | Reads titles/authors from spines and covers. |
 | Reverse proxy / TLS | Caddy with `tls internal` | Browsers only allow camera access over HTTPS (or localhost). |

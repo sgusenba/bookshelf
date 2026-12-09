@@ -113,7 +113,20 @@ button.small, [role=button].small { padding: 0.25rem 0.6rem; font-size: 0.85rem;
 
 /* Scanning */
 .big-button { width: 100%; font-size: 1.3rem; padding: 1.2rem; }
-#reader { width: 100%; max-width: 40rem; margin: 0 auto 0.75rem; border-radius: var(--pico-border-radius); overflow: hidden; }
+#reader { position: relative; width: 100%; max-width: 40rem; margin: 0 auto 0.75rem; border-radius: var(--pico-border-radius); overflow: hidden; background: #000; outline: 4px solid transparent; transition: outline-color 0.15s; }
+#reader[hidden] { display: none; }
+#reader video { display: block; width: 100%; max-height: 70vh; object-fit: cover; }
+.scan-guide { position: absolute; left: 8%; right: 8%; top: 30%; bottom: 30%; border: 3px solid rgba(255, 255, 255, 0.85); border-radius: 8px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.25); pointer-events: none; }
+.scan-guide::after { content: ""; position: absolute; left: 4%; right: 4%; top: 50%; height: 2px; background: #e53935; box-shadow: 0 0 6px #e53935; animation: scan-line 1.6s ease-in-out infinite alternate; }
+@keyframes scan-line { from { top: 15%; } to { top: 85%; } }
+#reader.scan-hit { outline-color: var(--bs-ok); }
+#reader.scan-hit .scan-guide { border-color: var(--bs-ok); }
+#reader.scan-hit .scan-guide::after { display: none; }
+#torch { position: absolute; right: 0.5rem; bottom: 0.5rem; width: auto; margin: 0; padding: 0.4rem 0.7rem; opacity: 0.85; }
+#torch[aria-pressed="true"] { background: #ffd54f; border-color: #ffd54f; }
+.scan-flash { position: fixed; inset: 0; z-index: 1000; background: #fff; pointer-events: none; animation: scan-flash 0.6s ease-out forwards; }
+@keyframes scan-flash { 0% { opacity: 0.95; background: #fff; } 30% { opacity: 0.7; background: #8bc34a; } 100% { opacity: 0; background: #8bc34a; } }
+#scan-status.scan-ok { color: var(--bs-ok); font-weight: bold; font-size: 1.2rem; }
 .file-button { display: block; width: 100%; text-align: center; margin: 0.75rem 0; cursor: pointer; }
 .isbn-form { margin-top: 1rem; }
 .last-added { display: flex; gap: 1rem; align-items: center; }
