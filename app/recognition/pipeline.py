@@ -20,6 +20,7 @@ from app.services import books as booksvc
 from app.services import isbn as isbnlib
 from app.services.genre_map import suggest_genre_ids
 from app.services.metadata import BookMeta
+from app.services.text import normalize
 
 log = logging.getLogger(__name__)
 OPEN_STATUSES = ("matched", "needs_review", "no_match")
@@ -109,6 +110,7 @@ def process_upload(db: Session, upload_id: int) -> None:
         return
     upload.status, upload.error = "processing", None
     for det in list(upload.detections):  # retries start clean
+        release_merged(det)
         if det.crop_path != upload.image_path:
             files.delete_file(det.crop_path)
         db.delete(det)
@@ -133,8 +135,9 @@ def process_upload(db: Session, upload_id: int) -> None:
         for region in regions:
             crop_bgr = segment.crop(bgr, region)
             kind = "spine" if upload.mode == "shelf" else "cover"
-            crop_rel = files.save_pil(Image.fromarray(cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB)), "scans/crops")
-            det = ScanDetection(upload=upload, kind=kind, crop_path=crop_rel)
+            crop_pil = Image.fromarray(cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB))
+            crop_rel = files.save_pil(crop_pil, "scans/crops")
+            det = ScanDetection(upload=upload, kind=kind, crop_path=crop_rel, image_hash=crop_hash(crop_pil))
             db.add(det)
             if ocr.available():
                 rotations = (1, 3) if region.vertical else (0, 2)
@@ -148,9 +151,165 @@ def process_upload(db: Session, upload_id: int) -> None:
                 det.status, det.ocr_text = "no_match", None
             db.flush()
 
+    # Photos of a book that was already photographed are folded into the earlier detection.
+    results: list[ScanDetection] = []
+    for det in list(upload.detections):
+        earlier = find_duplicate(db, det)
+        if earlier is None:
+            results.append(det)
+        else:
+            merge_detections(db, earlier, det)
+            if earlier not in results:
+                results.append(earlier)
+        db.flush()
+
     upload.status = "done"
     db.commit()
-    after_detection(db, upload.detections)
+    after_detection(db, results)
+
+
+# --- Duplicate photos -------------------------------------------------------------------------
+
+HASH_MAX = 10  # of 64 hash bits may differ when the texts agree
+HASH_MAX_NO_TEXT = 6  # stricter without text to confirm (or when the earlier one is already done)
+TEXT_AGREE = 0.6
+SAME_PHOTO = 0.95  # text this similar means the same photo again: no new evidence
+
+
+def crop_hash(img: Image.Image) -> str:
+    import imagehash
+
+    return str(imagehash.phash(img))
+
+
+def _hash_distance(a: str, b: str) -> int:
+    import imagehash
+
+    return imagehash.hex_to_hash(a) - imagehash.hex_to_hash(b)
+
+
+def _text_similarity(a: str | None, b: str | None) -> float | None:
+    from rapidfuzz import fuzz
+
+    na, nb = normalize(a or ""), normalize(b or "")
+    if len(na) < 4 or len(nb) < 4:
+        return None
+    return fuzz.token_set_ratio(na, nb) / 100
+
+
+def _meta(cand: ScanCandidate) -> BookMeta:
+    return BookMeta.from_dict(cand.payload or {"source": cand.source, "title": cand.title})
+
+
+def _top_book(det: ScanDetection) -> str | None:
+    """Identity of the best candidate, if it is at least a plausible match."""
+    if not det.candidates or det.candidates[0].score < get_settings().review_threshold:
+        return None
+    return _meta(det.candidates[0]).identity()
+
+
+def find_duplicate(db: Session, det: ScanDetection) -> ScanDetection | None:
+    """An earlier detection (from another upload) showing the same book, if there is one.
+
+    Same picture: similar perceptual hash of the crop, and the texts read from both do not contradict it.
+    Same book: barcodes with the same ISBN, or open detections whose best candidate is the same book.
+    """
+    base = select(ScanDetection).where(
+        ScanDetection.upload_id != det.upload_id,
+        ScanDetection.id != det.id,
+        ScanDetection.merged_into_id.is_(None),
+        ScanDetection.status != "merged",
+    )
+    if det.kind == "barcode" and det.ocr_text:
+        same_isbn = db.scalars(base.where(ScanDetection.kind == "barcode", ScanDetection.ocr_text == det.ocr_text)
+                               .order_by(ScanDetection.id)).first()
+        if same_isbn is not None:
+            return same_isbn
+
+    top = _top_book(det)
+    if det.image_hash:
+        rows = db.execute(
+            select(ScanDetection.id, ScanDetection.image_hash)
+            .where(base.whereclause, ScanDetection.kind == det.kind, ScanDetection.image_hash.is_not(None))
+            .order_by(ScanDetection.id.desc()).limit(3000)
+        ).all()
+        close = sorted((_hash_distance(det.image_hash, h), i) for i, h in rows)
+        for distance, other_id in close:
+            if distance > HASH_MAX:
+                break
+            other = db.get(ScanDetection, other_id)
+            sim = _text_similarity(det.ocr_text, other.ocr_text)
+            same_book = top is not None and top == _top_book(other)
+            if sim is not None and sim < TEXT_AGREE and not same_book:
+                continue  # looks alike, reads differently: e.g. volumes of a series
+            limit = HASH_MAX if (sim is not None or same_book) else HASH_MAX_NO_TEXT
+            if other.status not in OPEN_STATUSES:
+                limit = min(limit, HASH_MAX_NO_TEXT)
+            if distance <= limit:
+                return other
+
+    if top is not None:  # e.g. the front cover and the back (barcode) of the same book
+        for other in db.scalars(base.where(ScanDetection.status.in_(OPEN_STATUSES))
+                                .order_by(ScanDetection.id).limit(500)):
+            if _top_book(other) == top:
+                return other
+    return None
+
+
+def merge_detections(db: Session, primary: ScanDetection, secondary: ScanDetection) -> None:
+    """Fold `secondary` into `primary` and score the candidates again with the evidence of both."""
+    secondary.status, secondary.merged_into_id = "merged", primary.id
+    if primary.status not in OPEN_STATUSES:
+        return  # already added or skipped: the new photo is just a repeat
+
+    sim = _text_similarity(primary.ocr_text, secondary.ocr_text)
+    independent = sim is None or sim < SAME_PHOTO
+    lines: list[str] = []
+    for text in (primary.ocr_text, secondary.ocr_text):
+        for line in (text or "").split(" | "):
+            if line.strip() and line not in lines:
+                lines.append(line)
+    text = " | ".join(lines) or None
+
+    mine = {_meta(c).identity(): (c.score, _meta(c)) for c in primary.candidates}
+    theirs = {_meta(c).identity(): (c.score, _meta(c)) for c in secondary.candidates}
+    scored: list[tuple[float, BookMeta]] = []
+    for key in mine.keys() | theirs.keys():
+        a = mine[key][0] if key in mine else 0.0
+        b = theirs[key][0] if key in theirs else 0.0
+        meta = (mine.get(key) or theirs[key])[1]
+        score = max(a, b, score_candidate(text, meta) if text else 0.0)
+        if independent and key in mine and key in theirs:
+            # Two different photos point to the same book: combine the evidence.
+            score = max(score, min(0.98, 1 - (1 - a) * (1 - b)))
+        scored.append((round(score, 3), meta))
+    _set_candidates(primary, scored)
+    primary.ocr_text = text
+    if secondary.gemini_result and not primary.gemini_result:
+        primary.gemini_result, primary.gemini_used = secondary.gemini_result, True
+
+    words: list[str] = []
+    for query in (primary.query, secondary.query):
+        for word in (query or "").split():
+            if word.lower() not in (w.lower() for w in words):
+                words.append(word)
+    query = " ".join(words[:10])
+    if independent and primary.status != "matched" and query and query != primary.query:
+        try:
+            search_and_score(primary, query, text)
+        except SourcesUnreachable:
+            pass  # the combined candidates are still there
+
+
+def release_merged(det: ScanDetection) -> None:
+    """Give detections merged into `det` their own result back (before `det` is deleted)."""
+    for child in list(det.merged):
+        separate(child)
+
+
+def separate(det: ScanDetection) -> None:
+    det.merged_into_id = None
+    det.status = _status(det.confidence) if det.candidates else "no_match"
 
 
 def after_detection(db: Session, detections: list[ScanDetection]) -> None:

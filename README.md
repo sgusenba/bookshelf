@@ -65,7 +65,7 @@ connection.
 | Books | Search (typo-tolerant), filter by genre (incl. sub-genres), reading age, language, format, year |
 | Add | Manual entry with duplicate warning, author suggestions, genre tree, cover upload |
 | Scan | Live barcode scan, barcode photo, typed ISBN; *rapid mode* returns to the scanner after each save |
-| Photos | Upload cover/back photos or shelf photos (one row of spines) |
+| Photos | Upload cover/back photos or shelf photos (one row of spines). Several photos of the same book are combined into one detection, which improves the match |
 | Review | Detections with up to 5 candidates: add with one tap, edit & add, search again, ask Gemini, skip |
 | Genres / Settings | Edit the genre tree and age groups, Gemini, export/import (CSV/JSON), password |
 

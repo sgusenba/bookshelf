@@ -282,4 +282,8 @@ DE: dict[str, str] = {
         "installieren → CA-Zertifikat.",
     "To use it like an app, choose “Add to Home Screen” in the browser menu.":
         "Um es wie eine App zu nutzen, im Browsermenü „Zum Home-Bildschirm“ wählen.",
+    "Combined from {n} photos": "Aus {n} Fotos zusammengeführt",
+    "Separate": "Trennen",
+    "The photo is a separate detection again.": "Das Foto ist wieder eine eigene Erkennung.",
+    "{n} combined with earlier photos": "{n} mit früheren Fotos zusammengeführt",
 }

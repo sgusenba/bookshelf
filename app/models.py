@@ -184,14 +184,23 @@ class ScanDetection(Base):
     ocr_text: Mapped[str | None] = mapped_column(Text)
     query: Mapped[str | None] = mapped_column(Text)
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
-    # matched | needs_review | no_match | accepted | rejected
+    # matched | needs_review | no_match | accepted | rejected | merged
     status: Mapped[str] = mapped_column(String(20), default="no_match", index=True)
     book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"))
     gemini_used: Mapped[bool] = mapped_column(Boolean, default=False)
     gemini_result: Mapped[dict | None] = mapped_column(JSONB)
+    # Perceptual hash of the crop, to find photos of the same book.
+    image_hash: Mapped[str | None] = mapped_column(String(16))
+    # Set (with status "merged") when this detection was folded into an earlier one of the same book.
+    merged_into_id: Mapped[int | None] = mapped_column(
+        ForeignKey("scan_detections.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     upload: Mapped[ScanUpload] = relationship(back_populates="detections")
+    merged: Mapped[list[ScanDetection]] = relationship(
+        foreign_keys=[merged_into_id], order_by="ScanDetection.id", lazy="selectin"
+    )
     candidates: Mapped[list[ScanCandidate]] = relationship(
         cascade="all, delete-orphan", order_by="ScanCandidate.score.desc()", lazy="selectin"
     )

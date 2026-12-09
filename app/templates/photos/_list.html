@@ -18,6 +18,7 @@
         {% if counts.get("matched") %}<span class="chip ok">{{ _("{n} matched", n=counts["matched"]) }}</span>{% endif %}
         {% if counts.get("needs_review") %}<span class="chip warn">{{ _("{n} unsure", n=counts["needs_review"]) }}</span>{% endif %}
         {% if counts.get("no_match") %}<span class="chip error">{{ _("{n} not found", n=counts["no_match"]) }}</span>{% endif %}
+        {% if counts.get("merged") %}<span class="chip">{{ _("{n} combined with earlier photos", n=counts["merged"]) }}</span>{% endif %}
         {% if counts.get("accepted") %}<span class="chip">{{ _("{n} added", n=counts["accepted"]) }}</span>{% endif %}
         {% if counts.get("matched") or counts.get("needs_review") or counts.get("no_match") %} <a href="/review">{{ _("Review") }} →</a>{% endif %}
       {% endif %}

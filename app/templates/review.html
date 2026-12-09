@@ -33,6 +33,19 @@
       {% else %}<span class="chip">{{ _("Rejected") }}</span>{% endif %}
       <small class="muted">{{ _({"barcode": "barcode", "spine": "spine", "cover": "cover"}[d.kind]) }} · {{ _("confidence") }} {{ pct(d.confidence) }}{% if d.gemini_used %} · Gemini{% endif %}</small>
     </p>
+    {% if d.merged %}
+    <details class="merged">
+      <summary>{{ _("Combined from {n} photos", n=d.merged|length + 1) }}</summary>
+      <div class="merged-list">
+        {% for m in d.merged %}
+        <div>
+          {% if m.crop_path %}<a href="/media/{{ m.crop_path }}" target="_blank"><img class="crop-s" src="/media/{{ m.crop_path }}" alt="" loading="lazy"></a>{% endif %}
+          <form method="post" action="/review/{{ m.id }}/separate"><button class="secondary outline small">{{ _("Separate") }}</button></form>
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
     {% if d.ocr_text %}<p class="ocr" title="{{ _('Text read from the photo') }}">“{{ d.ocr_text[:200] }}”</p>{% endif %}
     {% if d.gemini_result and d.gemini_result.title %}<p class="small">Gemini: <strong>{{ d.gemini_result.title }}</strong>{% if d.gemini_result.authors %} — {{ d.gemini_result.authors|join(", ") }}{% endif %}</p>{% endif %}
 

@@ -131,3 +131,15 @@ def ask_gemini(request: Request, det_id: int, db: Session = Depends(get_db)):
         jobs.enqueue(db, "gemini_detection", {"detection_id": det.id, "manual": True}, max_attempts=3)
         flash(request, _("Queued for Gemini. Reload this page in a few seconds."), "success")
     return redirect(f"/review#det-{det.id}")
+
+
+@router.post("/review/{det_id}/separate")
+def separate(request: Request, det_id: int, db: Session = Depends(get_db)):
+    """Undo a merge: the photo becomes its own detection again."""
+    det = _detection(db, det_id)
+    primary_id = det.merged_into_id
+    if det.status == "merged":
+        pipeline.separate(det)
+        db.commit()
+        flash(request, tr(request)("The photo is a separate detection again."), "success")
+    return redirect(f"/review#det-{primary_id or det.id}")

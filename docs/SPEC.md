@@ -152,8 +152,15 @@ The script is **idempotent**: running it again updates the app (pull, install de
    - `matched`: high confidence. Can be auto-accepted (configurable) or confirmed with one tap.
    - `needs_review`: **flagged as unsure**. Shows the cropped image next to the **top 5 possible matches**. The user picks one, edits it, searches manually, or enters the book manually.
    - `no_match`: nothing found. Offers manual entry with the OCR text prefilled.
+   - `merged`: the photo shows a book that was already photographed (see step 6).
 4. A **review queue** page lists all pending detections and works well on mobile (swipe/tap to accept).
 5. Original photos and crops are kept until the review is done, then cleaned up (configurable).
+6. **Duplicate photos are merged.** A new detection is folded into an earlier one (from another upload) when
+   - the crops look alike (perceptual hash, at most 10 of 64 bits differ; 6 when there is no text to confirm) and the texts read from both do not contradict each other (so look-alike volumes of a series stay apart), or
+   - both barcodes carry the same ISBN, or
+   - both open detections point to the same book (e.g. front cover and back with barcode).
+
+   The merged detection is scored again with the evidence of both photos: the OCR text is combined and the catalog searched again, and a candidate found independently in two *different* photos gets a combined score `1 − (1 − a)(1 − b)` (max. 0.98). The same photo uploaded twice adds no evidence. A photo of a book that was already added or skipped is just marked as a repeat. The review page shows all photos of a detection, and each can be separated again.
 
 **R7a – Pluggable recognizers.** Recognition runs behind one interface, so the engine is a setting:
 

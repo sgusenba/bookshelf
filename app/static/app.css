@@ -141,3 +141,11 @@ button.small, [role=button].small { padding: 0.25rem 0.6rem; font-size: 0.85rem;
 .det-actions > *, .det-actions form > * { margin-bottom: 0; width: auto; }
 .det-actions form { display: flex; gap: 0.4rem; margin: 0; }
 .search-again input { min-width: 12rem; }
+
+/* Detections combined from several photos */
+details.merged { margin: .25rem 0 .5rem; }
+details.merged summary { font-size: .875rem; }
+.merged-list { display: flex; flex-wrap: wrap; gap: .5rem; }
+.merged-list > div { display: flex; flex-direction: column; gap: .25rem; align-items: flex-start; }
+.merged-list form { margin: 0; }
+img.crop-s { max-height: 90px; max-width: 120px; border-radius: .25rem; object-fit: contain; }

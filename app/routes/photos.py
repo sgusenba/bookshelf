@@ -8,7 +8,7 @@ from starlette.datastructures import FormData, UploadFile
 from app.config import get_settings
 from app.db import get_db
 from app.models import ScanUpload
-from app.recognition import ocr
+from app.recognition import ocr, pipeline
 from app.routes.common import form_data
 from app.services import files, jobs
 from app.web import flash, redirect, render, require_login, tr
@@ -70,6 +70,7 @@ def delete_upload(request: Request, upload_id: int, db: Session = Depends(get_db
     if not upload:
         raise HTTPException(404)
     for det in upload.detections:
+        pipeline.release_merged(det)
         files.delete_file(det.crop_path)
     files.delete_file(upload.image_path)
     db.delete(upload)

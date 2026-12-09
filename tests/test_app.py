@@ -235,3 +235,114 @@ def test_settings_and_language(client):
     page = client.get("/settings").text
     assert "Einstellungen" in page and "Foto-Erkennung" in page
     client.get("/lang/en?next=/")
+
+
+# --- Duplicate photos are merged ---------------------------------------------------------------
+
+def _noise_jpeg(seed: int) -> bytes:
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    img = Image.fromarray(rng.integers(0, 255, size=(60, 40, 3), dtype=np.uint8)).resize((600, 900))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def _process(client, db, image: bytes, mode: str = "cover") -> ScanUpload:
+    from app.services import jobs
+    from app.worker import run_job
+
+    db.commit()  # a fresh transaction, so the new job is not "in the future"
+    client.post("/photos", data={"mode": mode}, files={"photos": ("p.jpg", image, "image/jpeg")})
+    job = jobs.claim(db)
+    run_job(db, job)
+    db.expire_all()
+    return db.get(ScanUpload, job.payload["upload_id"])
+
+
+def _fake_ocr(monkeypatch, text: str) -> None:
+    from app.recognition.ocr import OcrLine
+
+    monkeypatch.setattr("app.recognition.ocr.available", lambda: True)
+    monkeypatch.setattr("app.recognition.ocr.read_crop",
+                        lambda *a, **k: ([OcrLine(part, 40, 90) for part in text.split(" | ")], 0))
+
+
+def _clean_scans(db) -> None:
+    from app.services import app_settings
+
+    app_settings.set_value(db, "auto_accept_matches", False)
+    db.execute(delete(Job))
+    db.execute(delete(ScanUpload))
+    db.commit()
+
+
+def test_same_photo_twice_is_merged_and_can_be_separated(client, db, offline_sources, monkeypatch):
+    _clean_scans(db)
+    monkeypatch.setattr("app.recognition.barcode.find_isbns", lambda img: [])
+    monkeypatch.setattr("app.recognition.pipeline._cover_boost", lambda crop, det: None)
+    _fake_ocr(monkeypatch, "HARRY POTTER | und der Stein der Weisen")
+    photo = _noise_jpeg(1)
+    first = _process(client, db, photo).detections[0]
+    second = _process(client, db, photo).detections[0]
+    assert second.status == "merged" and second.merged_into_id == first.id
+    first = db.get(ScanDetection, first.id)
+    assert [m.id for m in first.merged] == [second.id]
+    assert "Combined from 2 photos" in client.get("/review").text
+    assert "1 combined with earlier photos" in client.get("/photos").text
+
+    assert client.post(f"/review/{second.id}/separate", follow_redirects=False).status_code == 303
+    db.expire_all()
+    second = db.get(ScanDetection, second.id)
+    assert second.merged_into_id is None and second.status in ("matched", "needs_review")
+
+
+def test_different_books_that_look_alike_are_not_merged(client, db, offline_sources, monkeypatch):
+    _clean_scans(db)
+    monkeypatch.setattr("app.recognition.barcode.find_isbns", lambda img: [])
+    photo = _noise_jpeg(2)
+    _fake_ocr(monkeypatch, "Die Chroniken von Narnia | Band 1")
+    first = _process(client, db, photo).detections[0]
+    _fake_ocr(monkeypatch, "Kochbuch für Einsteiger | Vegetarisch")
+    second = _process(client, db, photo).detections[0]
+    assert second.merged_into_id is None and second.status != "merged"
+    assert first.status != "merged"
+
+
+def test_cover_and_barcode_of_same_book_are_combined(client, db, offline_sources, monkeypatch):
+    _clean_scans(db)
+    monkeypatch.setattr("app.recognition.pipeline._cover_boost", lambda crop, det: None)
+    monkeypatch.setattr("app.recognition.barcode.find_isbns", lambda img: [])
+    _fake_ocr(monkeypatch, "HARRY POTTER | und der Stein der Weisen")  # no author: unsure
+    cover = _process(client, db, _noise_jpeg(3)).detections[0]
+    assert cover.status == "needs_review" and cover.candidates
+    monkeypatch.setattr("app.recognition.barcode.find_isbns", lambda img: ["9783551551672"])
+    back = _process(client, db, _noise_jpeg(4)).detections[0]
+    assert back.kind == "barcode" and back.status == "merged" and back.merged_into_id == cover.id
+    cover = db.get(ScanDetection, cover.id)
+    assert cover.status == "matched" and cover.confidence == 1.0
+
+
+def test_independent_photos_strengthen_the_same_candidate(db):
+    from app.models import ScanCandidate
+    from app.recognition import pipeline
+    from app.services.metadata import BookMeta
+
+    meta = BookMeta(source="dnb", title="Der Schwarm", authors=["Frank Schätzing"], isbn13="9783462033748")
+
+    def det(text: str, score: float) -> ScanDetection:
+        d = ScanDetection(kind="spine", ocr_text=text, status="needs_review", confidence=score)
+        d.candidates.append(ScanCandidate(source="dnb", title=meta.title, isbn=meta.isbn13, score=score,
+                                          payload=meta.to_dict()))
+        return d
+
+    a, b = det("SCHW | Fischer", 0.7), det("Sch tzing | Roman", 0.7)
+    pipeline.merge_detections(db, a, b)
+    assert b.status == "merged"
+    assert a.confidence >= 0.9 and a.status == "matched"
+
+    c, d = det("SCHW | Fischer", 0.7), det("SCHW | Fischer", 0.7)  # the same photo again: no extra evidence
+    pipeline.merge_detections(db, c, d)
+    assert c.confidence == 0.7
+    db.rollback()
