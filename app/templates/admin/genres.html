@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Genres") }} · {{ _("Bookshelf") }}{% endblock %}
+{% macro tree_list(nodes) -%}
+<ul>
+{% for g in nodes %}
+  {% set kids = tree.children.get(g.id, []) %}
+  <li data-name="{{ (g.name ~ ' ' ~ (g.name_de or ''))|lower }}">
+    {% if kids %}<details><summary>{% endif %}
+    <a href="/genres/{{ g.id }}">{{ g.label(lang) }}</a>{% if lang == "de" and g.name_de %} <small class="muted">{{ g.name }}</small>{% endif %}
+    {% if counts.get(g.id) %}<a class="chip" href="/?genre={{ g.id }}">{{ counts[g.id] }}</a>{% endif %}
+    {% if kids %}</summary>{{ tree_list(kids) }}</details>{% endif %}
+  </li>
+{% endfor %}
+</ul>
+{%- endmacro %}
+{% block content %}
+<h1>{{ _("Genres") }}</h1>
+<p class="muted">{{ _("Based on Wikipedia's list of writing genres. Click a genre to rename, move, merge or delete it.") }}
+  <a href="/age-groups">{{ _("Edit reading-age groups") }} →</a></p>
+<input type="search" placeholder="{{ _('Filter genres…') }}" data-genre-filter aria-label="{{ _('Filter genres…') }}">
+<div class="genre-tree admin-tree">{{ tree_list(tree.roots) }}</div>
+
+<details>
+  <summary role="button" class="secondary outline">{{ _("Add a top-level genre") }}</summary>
+  <form method="post" action="/genres" class="grid-2">
+    <label>{{ _("Name (English)") }}<input name="name" required></label>
+    <label>{{ _("Name (German)") }}<input name="name_de"></label>
+    <button type="submit">{{ _("Add") }}</button>
+  </form>
+</details>
+{% endblock %}

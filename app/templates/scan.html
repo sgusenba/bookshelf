@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "macros.html" import cover %}
+{% block title %}{{ _("Scan") }} · {{ _("Bookshelf") }}{% endblock %}
+{% block head %}<script src="/static/vendor/html5-qrcode.min.js" defer></script>{% endblock %}
+{% block content %}
+<h1>{{ _("Add by ISBN") }}</h1>
+
+{% if last %}
+<article class="last-added">
+  {{ cover(last, "s") }}
+  <div><small class="muted">{{ _("Just added") }}</small><br><a href="/books/{{ last.id }}">{{ last.title }}</a><br><small>{{ last.author_names }}</small></div>
+</article>
+{% endif %}
+
+<section id="scanner" data-rapid="{{ 1 if rapid else 0 }}"
+         data-msg-denied="{{ _('Camera access was blocked. Use the photo button below, or allow camera access for this site.') }}"
+         data-msg-insecure="{{ _('Live scanning needs HTTPS. Use the photo button below instead.') }}">
+  <div id="reader" hidden></div>
+  <button type="button" id="start-scan" class="big-button">▥ {{ _("Scan barcode") }}</button>
+  <button type="button" id="stop-scan" class="secondary outline" hidden>{{ _("Stop camera") }}</button>
+  <p id="scan-status" class="muted" role="status"></p>
+</section>
+
+<form method="post" action="/scan/photo" enctype="multipart/form-data" id="photo-form">
+  {% if rapid %}<input type="hidden" name="rapid" value="1">{% endif %}
+  <label class="file-button" role="button" tabindex="0">
+    📷 {{ _("Take a photo of the barcode") }}
+    <input type="file" name="photo" accept="image/*" capture="environment" hidden onchange="this.form.submit()">
+  </label>
+</form>
+
+<form method="get" action="/isbn" class="isbn-form">
+  {% if rapid %}<input type="hidden" name="rapid" value="1">{% endif %}
+  <label>{{ _("Or type the ISBN") }}
+    <div role="group">
+      <input name="isbn" inputmode="numeric" pattern="[0-9Xx -]{10,17}" placeholder="978…" required autocomplete="off">
+      <button type="submit">{{ _("Look up") }}</button>
+    </div>
+  </label>
+</form>
+
+<label class="switch">
+  <input type="checkbox" role="switch" id="rapid-toggle" {% if rapid %}checked{% endif %}>
+  {{ _("Rapid mode: after saving, come straight back here for the next book") }}
+</label>
+
+<p class="muted small">{{ _("Tip: no barcode? Use Photos to add books from pictures of their spines or covers.") }}</p>
+{% endblock %}
+{% block scripts %}<script src="/static/scan.js" defer></script>{% endblock %}

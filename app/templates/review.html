@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "macros.html" import pct %}
+{% block title %}{{ _("Review") }} · {{ _("Bookshelf") }}{% endblock %}
+{% block content %}
+<h1>{{ _("Review detections") }}</h1>
+<nav class="tabs">
+  {% for t in tabs %}
+  <a href="/review?status={{ t }}" {% if t == tab %}aria-current="page"{% endif %} role="button" class="{{ '' if t == tab else 'secondary outline' }} small">{{ _({"open": "Open", "needs_review": "Unsure", "matched": "Matched", "no_match": "Not found", "accepted": "Added", "rejected": "Rejected"}[t]) }}</a>
+  {% endfor %}
+</nav>
+
+{% if tab in ("open", "matched") and detections|selectattr("status", "equalto", "matched")|list %}
+<form method="post" action="/review/accept-matched">
+  <button type="submit">{{ _("Add all confident matches") }}</button>
+</form>
+{% endif %}
+
+{% if not detections %}
+<p class="muted">{{ _("Nothing here.") }} <a href="/photos">{{ _("Upload photos") }} →</a></p>
+{% endif %}
+
+{% for d in detections %}
+<article class="detection" id="det-{{ d.id }}">
+  <div>
+    {% if d.crop_path %}<a href="/media/{{ d.crop_path }}" target="_blank"><img class="crop" src="/media/{{ d.crop_path }}" alt="" loading="lazy"></a>{% endif %}
+  </div>
+  <div>
+    <p>
+      {% if d.status == "matched" %}<span class="chip ok">{{ _("Matched") }}</span>
+      {% elif d.status == "needs_review" %}<span class="chip warn">{{ _("Unsure") }}</span>
+      {% elif d.status == "no_match" %}<span class="chip error">{{ _("Not found") }}</span>
+      {% elif d.status == "accepted" %}<span class="chip">{{ _("Added") }}</span>
+      {% else %}<span class="chip">{{ _("Rejected") }}</span>{% endif %}
+      <small class="muted">{{ _({"barcode": "barcode", "spine": "spine", "cover": "cover"}[d.kind]) }} · {{ _("confidence") }} {{ pct(d.confidence) }}{% if d.gemini_used %} · Gemini{% endif %}</small>
+    </p>
+    {% if d.ocr_text %}<p class="ocr" title="{{ _('Text read from the photo') }}">“{{ d.ocr_text[:200] }}”</p>{% endif %}
+    {% if d.gemini_result and d.gemini_result.title %}<p class="small">Gemini: <strong>{{ d.gemini_result.title }}</strong>{% if d.gemini_result.authors %} — {{ d.gemini_result.authors|join(", ") }}{% endif %}</p>{% endif %}
+
+    {% if d.status == "accepted" and d.book_id %}
+      <p><a href="/books/{{ d.book_id }}">{{ _("Open book") }} →</a></p>
+    {% endif %}
+
+    {% if d.status not in ("accepted", "rejected") %}
+    {% if d.candidates %}
+    <ol class="candidates">
+      {% for c in d.candidates %}
+      <li class="candidate">
+        {% if c.cover_url %}<img src="{{ c.cover_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<div class="cover cover-s cover-placeholder"></div>{% endif %}
+        <div>
+          <strong>{{ c.title }}</strong>{% if c.authors %} — {{ c.authors }}{% endif %}<br>
+          <small class="muted">{{ c.publisher or "" }}{% if c.year %} {{ c.year }}{% endif %}{% if c.isbn %} · {{ c.isbn }}{% endif %} · {{ c.source }}</small>
+          <small class="score">{{ pct(c.score) }}</small>
+          <div class="cand-actions">
+            <form method="post" action="/review/{{ d.id }}/accept/{{ c.id }}?tab={{ tab }}"><button class="small">{{ _("Add") }}</button></form>
+            <a href="/review/{{ d.id }}/use/{{ c.id }}" role="button" class="secondary outline small">{{ _("Edit & add") }}</a>
+          </div>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+    <div class="det-actions">
+      <form method="post" action="/review/{{ d.id }}/search" class="search-again">
+        <input name="q" value="{{ d.query or '' }}" placeholder="{{ _('Title and author') }}" aria-label="{{ _('Search again') }}">
+        <button class="secondary small">{{ _("Search") }}</button>
+      </form>
+      <a href="/review/{{ d.id }}/manual" role="button" class="secondary outline small">{{ _("Enter manually") }}</a>
+      {% if gemini_configured %}
+      <form method="post" action="/review/{{ d.id }}/gemini"><button class="secondary outline small" {% if not d.crop_path %}disabled{% endif %}>{{ _("Ask Gemini") }}</button></form>
+      {% endif %}
+      <form method="post" action="/review/{{ d.id }}/reject"><button class="secondary outline small">{{ _("Not a book / skip") }}</button></form>
+    </div>
+    {% else %}
+    <form method="post" action="/review/{{ d.id }}/reopen"><button class="secondary outline small">{{ _("Reopen") }}</button></form>
+    {% endif %}
+  </div>
+</article>
+{% endfor %}
+{% endblock %}

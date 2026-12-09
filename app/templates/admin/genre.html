@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ genre.label(lang) }} · {{ _("Genres") }}{% endblock %}
+{% macro parent_options(nodes, depth=0) -%}
+{% for g in nodes if g.id not in excluded %}
+<option value="{{ g.id }}" {% if genre.parent_id == g.id %}selected{% endif %}>{{ "  " * depth }}{{ "· " if depth else "" }}{{ g.label(lang) }}</option>
+{{ parent_options(tree.children.get(g.id, []), depth + 1) }}
+{% endfor %}
+{%- endmacro %}
+{% macro target_options(nodes, depth=0) -%}
+{% for g in nodes if g.id not in excluded %}
+<option value="{{ g.id }}">{{ "  " * depth }}{{ "· " if depth else "" }}{{ g.label(lang) }}</option>
+{{ target_options(tree.children.get(g.id, []), depth + 1) }}
+{% endfor %}
+{%- endmacro %}
+{% block content %}
+<nav aria-label="breadcrumb"><ul>
+  <li><a href="/genres">{{ _("Genres") }}</a></li>
+  {% for c in ancestors %}<li><a href="/genres/{{ c.id }}">{{ c.label(lang) }}</a></li>{% endfor %}
+  <li>{{ genre.label(lang) }}</li>
+</ul></nav>
+
+<h1>{{ genre.label(lang) }}</h1>
+<p>
+  {% if counts.get(genre.id) %}<a href="/?genre={{ genre.id }}">{{ _("{n} books", n=counts[genre.id]) }}</a>{% else %}<span class="muted">{{ _("No books yet.") }}</span>{% endif %}
+  {% if genre.wikipedia_slug %} · <a href="https://en.wikipedia.org/wiki/{{ genre.wikipedia_slug }}" target="_blank" rel="noopener">Wikipedia</a>{% endif %}
+</p>
+
+{% set kids = tree.children.get(genre.id, []) %}
+{% if kids %}
+<h3>{{ _("Sub-genres") }}</h3>
+<ul class="inline-list">{% for k in kids %}<li><a href="/genres/{{ k.id }}">{{ k.label(lang) }}</a>{% if counts.get(k.id) %} <small class="chip">{{ counts[k.id] }}</small>{% endif %}</li>{% endfor %}</ul>
+{% endif %}
+
+<article>
+  <h3>{{ _("Rename or move") }}</h3>
+  <form method="post" action="/genres/{{ genre.id }}" class="grid-2">
+    <label>{{ _("Name (English)") }}<input name="name" value="{{ genre.name }}" required></label>
+    <label>{{ _("Name (German)") }}<input name="name_de" value="{{ genre.name_de or '' }}"></label>
+    <label>{{ _("Parent genre") }}
+      <select name="parent_id">
+        <option value="">{{ _("(top level)") }}</option>
+        {{ parent_options(tree.roots) }}
+      </select>
+    </label>
+    <button type="submit">{{ _("Save") }}</button>
+  </form>
+</article>
+
+<article>
+  <h3>{{ _("Add a sub-genre") }}</h3>
+  <form method="post" action="/genres" class="grid-2">
+    <input type="hidden" name="parent_id" value="{{ genre.id }}">
+    <label>{{ _("Name (English)") }}<input name="name" required></label>
+    <label>{{ _("Name (German)") }}<input name="name_de"></label>
+    <button type="submit" class="secondary">{{ _("Add") }}</button>
+  </form>
+</article>
+
+<article>
+  <h3>{{ _("Merge into another genre") }}</h3>
+  <p class="muted">{{ _("All books and sub-genres move to the selected genre; this genre is then deleted.") }}</p>
+  <form method="post" action="/genres/{{ genre.id }}/merge" class="grid-2" onsubmit="return confirm('{{ _("Merge genres?") }}')">
+    <select name="target_id" required>{{ target_options(tree.roots) }}</select>
+    <button type="submit" class="secondary">{{ _("Merge") }}</button>
+  </form>
+</article>
+
+<form method="post" action="/genres/{{ genre.id }}/delete" onsubmit="return confirm('{{ _("Delete this genre?") }}')">
+  <button type="submit" class="secondary outline">{{ _("Delete genre") }}</button>
+  <small class="muted">{{ _("Sub-genres move up one level.") }}</small>
+</form>
+{% endblock %}

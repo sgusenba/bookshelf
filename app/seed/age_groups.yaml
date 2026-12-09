@@ -1,0 +1,6 @@
+# Reading-age groups, seeded on first install; editable in the app.
+- {name: "Baby & toddler (0-3)", de: "Baby & Kleinkind (0-3)", min_age: 0, max_age: 3}
+- {name: "Picture books & early readers (4-7)", de: "Bilderbuch & Erstleser (4-7)", min_age: 4, max_age: 7}
+- {name: "Middle grade (8-12)", de: "Kinderbuch (8-12)", min_age: 8, max_age: 12}
+- {name: "Young adult (13-17)", de: "Jugendbuch (13-17)", min_age: 13, max_age: 17}
+- {name: "Adult", de: "Erwachsene", min_age: 18, max_age: null}

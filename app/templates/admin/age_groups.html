@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Reading-age groups") }} · {{ _("Bookshelf") }}{% endblock %}
+{% block content %}
+<h1>{{ _("Reading-age groups") }}</h1>
+{% for g in groups %}
+<article>
+  <form method="post" action="/age-groups" class="grid-age">
+    <input type="hidden" name="group_id" value="{{ g.id }}">
+    <label>{{ _("Name (English)") }}<input name="name" value="{{ g.name }}" required></label>
+    <label>{{ _("Name (German)") }}<input name="name_de" value="{{ g.name_de or '' }}"></label>
+    <label>{{ _("From age") }}<input name="min_age" type="number" value="{{ g.min_age if g.min_age is not none else '' }}"></label>
+    <label>{{ _("To age") }}<input name="max_age" type="number" value="{{ g.max_age if g.max_age is not none else '' }}"></label>
+    <button type="submit">{{ _("Save") }}</button>
+  </form>
+  <footer>
+    {% if counts.get(g.id) %}<a href="/?age={{ g.id }}">{{ _("{n} books", n=counts[g.id]) }}</a>{% else %}<span class="muted">{{ _("No books yet.") }}</span>{% endif %}
+    <form method="post" action="/age-groups/{{ g.id }}/delete" class="inline" onsubmit="return confirm('{{ _("Delete this age group?") }}')">
+      <button type="submit" class="secondary outline small">{{ _("Delete") }}</button>
+    </form>
+  </footer>
+</article>
+{% endfor %}
+<h3>{{ _("Add an age group") }}</h3>
+<form method="post" action="/age-groups" class="grid-age">
+  <label>{{ _("Name (English)") }}<input name="name" required></label>
+  <label>{{ _("Name (German)") }}<input name="name_de"></label>
+  <label>{{ _("From age") }}<input name="min_age" type="number"></label>
+  <label>{{ _("To age") }}<input name="max_age" type="number"></label>
+  <button type="submit">{{ _("Add") }}</button>
+</form>
+{% endblock %}

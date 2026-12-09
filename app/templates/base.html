@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#3b5b8c">
+  <title>{% block title %}{{ _("Bookshelf") }}{% endblock %}</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="stylesheet" href="/static/vendor/pico.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% set logged_in = request.session.get("uid") %}
+<header class="topbar">
+  <nav class="container">
+    <ul><li><a href="/" class="brand">📚 {{ _("Bookshelf") }}</a></li></ul>
+    {% if logged_in %}
+    <ul class="mainnav">
+      <li><a href="/" {% if path == "/" %}aria-current="page"{% endif %}>{{ _("Books") }}</a></li>
+      <li><a href="/books/new" {% if path == "/books/new" %}aria-current="page"{% endif %}>{{ _("Add") }}</a></li>
+      <li><a href="/scan" {% if path == "/scan" %}aria-current="page"{% endif %}>{{ _("Scan") }}</a></li>
+      <li><a href="/photos" {% if path == "/photos" %}aria-current="page"{% endif %}>{{ _("Photos") }}</a></li>
+      <li><a href="/review" {% if path == "/review" %}aria-current="page"{% endif %}>{{ _("Review") }}{% if review_count %} <span class="badge">{{ review_count }}</span>{% endif %}</a></li>
+      <li><a href="/genres" {% if path.startswith("/genres") %}aria-current="page"{% endif %}>{{ _("Genres") }}</a></li>
+      <li><a href="/settings" {% if path == "/settings" %}aria-current="page"{% endif %}>{{ _("Settings") }}</a></li>
+    </ul>
+    {% endif %}
+    <ul class="langs">
+      {% for code in LANGUAGES %}
+      <li><a href="/lang/{{ code }}?next={{ path }}" {% if code == lang %}aria-current="true"{% endif %}>{{ code|upper }}</a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+</header>
+
+<main class="container">
+  {% for f in flashes %}
+  <p class="flash flash-{{ f.kind }}" role="status">{{ f.message }}</p>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+
+{% if logged_in %}
+<nav class="bottomnav" aria-label="{{ _('Main') }}">
+  <a href="/" {% if path == "/" %}aria-current="page"{% endif %}><span>📚</span>{{ _("Books") }}</a>
+  <a href="/books/new" {% if path == "/books/new" %}aria-current="page"{% endif %}><span>➕</span>{{ _("Add") }}</a>
+  <a href="/scan" {% if path == "/scan" %}aria-current="page"{% endif %}><span>▥</span>{{ _("Scan") }}</a>
+  <a href="/photos" {% if path == "/photos" %}aria-current="page"{% endif %}><span>📷</span>{{ _("Photos") }}</a>
+  <a href="/review" {% if path == "/review" %}aria-current="page"{% endif %}><span>✔️</span>{{ _("Review") }}{% if review_count %}<b class="badge">{{ review_count }}</b>{% endif %}</a>
+  <a href="/settings" {% if path == "/settings" or path.startswith("/genres") %}aria-current="page"{% endif %}><span>⚙️</span>{{ _("More") }}</a>
+</nav>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

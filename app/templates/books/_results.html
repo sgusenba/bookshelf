@@ -1,0 +1,46 @@
+{% from "macros.html" import cover %}
+<p class="muted">{{ _("{n} books", n=total) }}</p>
+{% if not books %}
+<article class="empty">
+  {% if f.q or f.genre_id or f.age_group_id %}
+  <p>{{ _("No books match your search.") }}</p>
+  {% else %}
+  <p>{{ _("Your bookshelf is empty.") }}</p>
+  <p><a href="/scan" role="button">{{ _("Scan a barcode") }}</a> <a href="/books/new" role="button" class="secondary">{{ _("Add manually") }}</a></p>
+  {% endif %}
+</article>
+{% elif view == "table" %}
+<div class="overflow-auto">
+<table class="striped">
+  <thead><tr><th>{{ _("Title") }}</th><th>{{ _("Author") }}</th><th>{{ _("Year") }}</th><th>{{ _("Genres") }}</th><th>{{ _("Reading age") }}</th></tr></thead>
+  <tbody>
+  {% for b in books %}
+  <tr>
+    <td><a href="/books/{{ b.id }}">{{ b.title }}</a>{% if b.metadata_pending %} <small class="chip warn">{{ _("details pending") }}</small>{% endif %}</td>
+    <td>{{ b.author_names }}</td>
+    <td>{{ b.year or "" }}</td>
+    <td>{% for g in b.genres %}{{ g.label(lang) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+    <td>{{ b.age_group.label(lang) if b.age_group else "" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="book-grid">
+  {% for b in books %}
+  <a class="book-card" href="/books/{{ b.id }}">
+    {{ cover(b) }}
+    <strong>{{ b.title }}</strong>
+    <small>{{ b.author_names }}</small>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% if pages > 1 %}
+<nav class="pager">
+  {% if f.page > 1 %}<a role="button" class="secondary outline" href="?{{ qs_base }}page={{ f.page - 1 }}">‹ {{ _("Previous") }}</a>{% endif %}
+  <span>{{ _("Page {p} of {n}", p=f.page, n=pages) }}</span>
+  {% if f.page < pages %}<a role="button" class="secondary outline" href="?{{ qs_base }}page={{ f.page + 1 }}">{{ _("Next") }} ›</a>{% endif %}
+</nav>
+{% endif %}

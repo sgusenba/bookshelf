@@ -35,11 +35,11 @@ It runs in an LXC container on the local network and works in desktop and mobile
 |---|---|---|
 | Language | **Python 3.12+** | Best libraries for the image/OCR part (OpenCV, Tesseract, zxing-cpp, rapidfuzz). Also fine for a web app of this size. |
 | Web framework | **FastAPI** + Jinja2 templates + **HTMX** | Server-rendered pages are fast on phones and need no separate frontend build. HTMX adds interactivity without a SPA. |
-| CSS | Pico.css or Tailwind (prebuilt) | Responsive and mobile-first out of the box. |
+| CSS | Pico CSS (+ a small app stylesheet) | Responsive and mobile-first out of the box. |
 | Database | **PostgreSQL** (Debian's packaged version) | See §1.3. |
 | ORM / migrations | SQLAlchemy 2 + Alembic | Versioned schema; the install/update script runs migrations. |
-| Background jobs | Postgres-backed queue (`procrastinate`, or plain `SELECT … FOR UPDATE SKIP LOCKED`) | No Redis/RabbitMQ needed; one less service. |
-| Barcode (browser) | `zxing-js` / `html5-qrcode`, native `BarcodeDetector` where available | Live scanning from the phone camera. |
+| Background jobs | Postgres-backed queue (`SELECT … FOR UPDATE SKIP LOCKED`, table `jobs`) | No Redis/RabbitMQ needed; one less service. |
+| Barcode (browser) | `html5-qrcode` (uses the native `BarcodeDetector` where available) | Live scanning from the phone camera. |
 | Barcode (server) | `zxing-cpp` (Python bindings) | Decodes barcodes from uploaded photos. Works when live scanning fails. |
 | OCR | Tesseract (`deu` + `eng` language packs); PaddleOCR as optional upgrade | Reads titles/authors from spines and covers. |
 | Reverse proxy / TLS | Caddy with `tls internal` | Browsers only allow camera access over HTTPS (or localhost). |
@@ -50,12 +50,12 @@ It runs in an LXC container on the local network and works in desktop and mobile
 **Yes.** 5,000 books is a tiny dataset for any database, so the choice comes down to features and convenience:
 
 - **Fuzzy search (`pg_trgm`)**: trigram similarity finds "Der Herr der Ringe" when the OCR reads "Der Herr der Rlnge". This matters for image recognition and for search in general.
-- **Full-text search** with German and English dictionaries, plus `unaccent` for umlauts.
+- **Search text** per book (title, authors, publisher, ISBN), normalised for umlauts/accents, searched with trigram word similarity.
 - **JSONB**: stores the raw API responses from Open Library, Google Books and DNB without needing a fixed schema for them.
 - **Job queue**: `SKIP LOCKED` lets Postgres act as the work queue for offline image processing, so no extra broker is needed.
 - **Reliable backups** with `pg_dump` on a systemd timer.
 
-The honest alternative is **SQLite**, which would also handle 5,000 books easily and needs no server process. Postgres is still the better choice here: you asked for it, the trigram/full-text features are directly useful, and the worker and web processes write at the same time, which Postgres handles more gracefully. Postgres only needs about 100–200 MB of RAM at this size.
+The honest alternative is **SQLite**, which would also handle 5,000 books easily and needs no server process. Postgres is still the better choice here: you asked for it, the trigram features are directly useful, and the worker and web processes write at the same time, which Postgres handles more gracefully. Postgres only needs about 100–200 MB of RAM at this size.
 
 ### 1.4 Hosting: LXC container recommendation
 
@@ -64,7 +64,7 @@ The host is Proxmox VE. A helper script (`deploy/lxc/create-container.sh`, run o
 | Setting | Recommendation |
 |---|---|
 | Template | **Debian 13 (trixie)**, or Debian 12 |
-| Type | Unprivileged container; no nesting needed (no Docker) |
+| Type | Unprivileged container with `nesting=1` (Proxmox's default; Debian 13's systemd needs it). No Docker. |
 | CPU | 2 cores (OCR jobs benefit from 4) |
 | RAM | 2 GB (4 GB if PaddleOCR is enabled) |
 | Swap | 512 MB |
@@ -85,8 +85,8 @@ It will:
 1. Install system packages: `git`, `python3-venv`, `postgresql`, `postgresql-contrib`, `tesseract-ocr`, `tesseract-ocr-deu`, `tesseract-ocr-eng`, `libzbar0` / zxing deps, `caddy`.
 2. Create the system user `bookshelf`, plus `/opt/bookshelf` (code) and `/var/lib/bookshelf` (images, backups).
 3. Clone the GitHub repo (or `git pull` if it already exists).
-4. Create a Python venv and install dependencies from a lockfile.
-5. Create the Postgres role and database with a random password, and enable the `pg_trgm` and `unaccent` extensions.
+4. Create a Python venv and install the app and its dependencies (`pip install -e`).
+5. Create the Postgres role and database (peer authentication over the local socket, so no database password), and enable the `pg_trgm` extension.
 6. Write `/etc/bookshelf/bookshelf.env` (DB URL, secret key, optional API keys), but only on first run.
 7. Run Alembic migrations and seed the reference data (genres, age groups).
 8. Install and enable the systemd units for the web app, the worker and the backup timer.
@@ -127,7 +127,7 @@ The script is **idempotent**: running it again updates the app (pull, install de
 - The groups are editable.
 - Publication year is stored separately, so browsing by "how old the book is" is also possible.
 
-**R4 – Browse & search.** Full-text search across title, author, publisher and ISBN, with typo tolerance. Filters for genre (including sub-genres), age group, language, format and year. Sort by title, author, year or date added. Grid view with covers on mobile, table view on desktop.
+**R4 – Browse & search.** Search across title, author, publisher and ISBN, with typo tolerance. Filters for genre (including sub-genres), age group, language, format and year. Sort by title, author, year or date added. Grid view with covers on mobile, table view on desktop.
 
 ### 2.2 Adding books
 
@@ -182,7 +182,7 @@ Cloud recognizers are **off by default** and need an API key in the env file. Ph
 | N4 | The app keeps working when external APIs are unreachable (manual entry still works; lookups are retried later). |
 | N5 | Nightly `pg_dump` backup with 14-day retention; CSV/JSON export and import of the whole catalog. |
 | N6 | The UI works on current mobile Safari and Chrome, with a 360 px minimum width. |
-| N7 | UI in German and English from the start, switchable per browser (default from the browser's language). All UI text lives in translation files (gettext/Babel). Book data itself is not translated. |
+| N7 | UI in German and English from the start, switchable per browser (default from the browser's language). All UI text is translated via a German dictionary keyed by the English text (`app/translations_de.py`). Book data itself is not translated. |
 
 ---
 
@@ -192,7 +192,7 @@ Cloud recognizers are **off by default** and need an API key in the env file. Ph
 books            id, title, subtitle, isbn13, isbn10, publisher_id, year, language,
                  edition, pages, format, description, age_group_id, min_age,
                  cover_image_path, copies, notes, location_id (NULL, future),
-                 created_at, updated_at, search_vector (tsvector)
+                 created_at, updated_at, metadata_pending, search_text
 authors          id, name, sort_name
 book_authors     book_id, author_id, role (author/translator/illustrator), position
 publishers       id, name
@@ -208,7 +208,7 @@ scan_candidates  id, detection_id, source, isbn, title, authors, cover_url, scor
 users            id, username, password_hash
 ```
 
-Indexes: trigram GIN on `books.title` and `authors.name`, GIN on `search_vector`, unique on `isbn13` (unless copies are tracked as separate rows).
+Indexes: trigram GIN on `books.search_text` and `authors.name`; plain index on `isbn13` (not unique: the same edition may be entered twice on purpose; the app warns about duplicates).
 
 ---
 
@@ -229,7 +229,7 @@ Indexes: trigram GIN on `books.title` and `authors.name`, GIN on `search_vector`
 - **What it returns:** structured JSON: `title`, `authors`, `publisher`, `isbn` (if visible), `language`, `confidence`. This then goes through the normal candidate search and scoring (R7 step 2.4–2.5); Gemini's answer is never saved as a book without the lookup.
 - **Limits:** a configurable daily budget (default 20 requests/day, the lowest reported free limit) and requests-per-minute throttle in the worker. When the budget is used up, or on HTTP 429, jobs wait until the next day instead of failing.
 - **Model:** configurable (`GEMINI_MODEL`), defaulting to the current free-tier Flash model.
-- **Setup:** API key from Google AI Studio in `/etc/bookshelf/bookshelf.env` (`GEMINI_API_KEY`). With no key set, the recognizer is disabled and the app works as before.
+- **Setup:** API key from Google AI Studio in `/etc/bookshelf/bookshelf.env` (`BOOKSHELF_GEMINI_API_KEY`). With no key set, the recognizer is disabled and the app works as before.
 - **Privacy:** on the free tier, Google may use submitted images to improve its products. The settings page says this next to the on/off switch.
 
 ## 5. Open questions

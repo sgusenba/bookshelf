@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "macros.html" import cover %}
+{% block title %}{{ book.title }} · {{ _("Bookshelf") }}{% endblock %}
+{% block content %}
+<article class="book-detail">
+  <div class="book-detail-cover">{{ cover(book, "l") }}</div>
+  <div>
+    <h1>{{ book.title }}</h1>
+    {% if book.subtitle %}<p class="subtitle">{{ book.subtitle }}</p>{% endif %}
+    {% if book.authors %}<p class="authors">{{ book.author_names }}</p>{% endif %}
+    {% if book.metadata_pending %}
+    <p class="flash flash-warn">{{ _("Details for this ISBN could not be fetched yet. The app keeps trying in the background.") }}</p>
+    {% endif %}
+    <dl class="facts">
+      {% if book.genres %}<dt>{{ _("Genres") }}</dt><dd>{% for g in book.genres %}<a class="chip" href="/?genre={{ g.id }}">{{ g.label(lang) }}</a> {% endfor %}</dd>{% endif %}
+      {% if book.age_group or book.min_age %}<dt>{{ _("Reading age") }}</dt><dd>{% if book.age_group %}<a href="/?age={{ book.age_group.id }}">{{ book.age_group.label(lang) }}</a>{% endif %}{% if book.min_age %} · {{ _("from {n} years", n=book.min_age) }}{% endif %}</dd>{% endif %}
+      {% if book.publisher %}<dt>{{ _("Publisher") }}</dt><dd>{{ book.publisher.name }}</dd>{% endif %}
+      {% if book.year %}<dt>{{ _("Year") }}</dt><dd>{{ book.year }}</dd>{% endif %}
+      {% if book.edition %}<dt>{{ _("Edition") }}</dt><dd>{{ book.edition }}</dd>{% endif %}
+      {% if book.isbn13 or book.isbn10 %}<dt>ISBN</dt><dd>{{ book.isbn13 or "" }}{% if book.isbn10 %} / {{ book.isbn10 }}{% endif %}</dd>{% endif %}
+      {% if book.language %}<dt>{{ _("Language") }}</dt><dd>{{ book.language }}</dd>{% endif %}
+      {% if book.pages %}<dt>{{ _("Pages") }}</dt><dd>{{ book.pages }}</dd>{% endif %}
+      {% if book.format %}<dt>{{ _("Format") }}</dt><dd>{{ _(book.format) }}</dd>{% endif %}
+      {% if book.copies and book.copies > 1 %}<dt>{{ _("Copies") }}</dt><dd>{{ book.copies }}</dd>{% endif %}
+      <dt>{{ _("Added") }}</dt><dd>{{ book.created_at.strftime("%d.%m.%Y") }}</dd>
+    </dl>
+    {% if book.description %}<details><summary>{{ _("Description") }}</summary><p class="prewrap">{{ book.description }}</p></details>{% endif %}
+    {% if book.notes %}<h3>{{ _("Notes") }}</h3><p class="prewrap">{{ book.notes }}</p>{% endif %}
+    <div class="actions">
+      <a href="/books/{{ book.id }}/edit" role="button">{{ _("Edit") }}</a>
+      <form method="post" action="/books/{{ book.id }}/delete" onsubmit="return confirm('{{ _("Delete this book?") }}')">
+        <button type="submit" class="secondary outline">{{ _("Delete") }}</button>
+      </form>
+    </div>
+  </div>
+</article>
+{% endblock %}

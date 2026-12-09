@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% from "macros.html" import genre_checkboxes, cover %}
+{% block title %}{{ _("Edit book") if book else _("Add book") }} · {{ _("Bookshelf") }}{% endblock %}
+{% block content %}
+<h1>{{ _("Edit book") if book else _("Add book") }}</h1>
+
+{% if source %}<p class="muted">{{ _("Details from: {s}", s=source) }}</p>{% endif %}
+{% if notice %}<p class="flash flash-warn">{{ notice }}</p>{% endif %}
+{% if offline_isbn %}
+<form method="post" action="/isbn/pending" class="inline">
+  <input type="hidden" name="isbn" value="{{ offline_isbn }}">
+  {% if rapid %}<input type="hidden" name="rapid" value="1">{% endif %}
+  <button type="submit" class="secondary">{{ _("Save ISBN only, fetch details later") }}</button>
+</form>
+{% endif %}
+{% for e in errors or [] %}<p class="flash flash-error">{{ e }}</p>{% endfor %}
+
+{% if duplicates %}
+<article class="duplicates">
+  <h3>{{ _("This book may already be on your shelf") }}</h3>
+  <ul>
+    {% for d in duplicates %}
+    <li><a href="/books/{{ d.id }}" target="_blank">{{ d.title }}</a> — {{ d.author_names }}{% if d.isbn13 %} · {{ d.isbn13 }}{% endif %}{% if d.copies > 1 %} · {{ _("{n} copies", n=d.copies) }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  <p>{{ _("Save it anyway as a separate entry, or edit the existing entry to increase its copy count.") }}</p>
+</article>
+{% endif %}
+
+<form method="post" action="{{ '/books/' ~ book.id if book else '/books' }}" enctype="multipart/form-data" class="book-form">
+  <input type="hidden" name="detection_id" value="{{ detection_id or '' }}">
+  <input type="hidden" name="source" value="{{ source or '' }}">
+  {% if rapid %}<input type="hidden" name="rapid" value="1">{% endif %}
+  {% if duplicates %}<input type="hidden" name="confirm_duplicate" value="1">{% endif %}
+
+  <div class="form-cover">
+    {% if book and book.cover_path %}
+      {{ cover(book, "m") }}
+      <label><input type="checkbox" name="remove_cover" value="1"> {{ _("Remove cover") }}</label>
+    {% elif data.cover_url %}
+      <img class="cover cover-m" src="{{ data.cover_url }}" alt="" referrerpolicy="no-referrer">
+      <input type="hidden" name="cover_url" value="{{ data.cover_url }}">
+    {% endif %}
+    <label>{{ _("Cover photo") }}
+      <input type="file" name="cover" accept="image/*">
+    </label>
+  </div>
+
+  <label>{{ _("Title") }} *
+    <input name="title" value="{{ data.title }}" required {% if not data.title %}autofocus{% endif %}>
+  </label>
+  <label>{{ _("Subtitle") }}
+    <input name="subtitle" value="{{ data.subtitle or '' }}">
+  </label>
+
+  <fieldset id="authors">
+    <legend>{{ _("Authors") }}</legend>
+    {% for a in (data.authors or [""]) %}
+    <input name="authors" value="{{ a }}" list="author-list" autocomplete="off"
+           hx-get="/authors/suggest" hx-trigger="input changed delay:250ms" hx-target="#author-list" hx-swap="innerHTML" hx-vals='js:{q: event.target.value}'>
+    {% endfor %}
+    <datalist id="author-list"></datalist>
+    <button type="button" class="secondary outline small" data-add-author>{{ _("+ Another author") }}</button>
+  </fieldset>
+
+  <div class="grid-2">
+    <label>ISBN
+      <input name="isbn" value="{{ data.isbn or '' }}" inputmode="numeric" autocomplete="off">
+    </label>
+    <label>{{ _("Publisher") }}
+      <input name="publisher" value="{{ data.publisher or '' }}">
+    </label>
+    <label>{{ _("Year") }}
+      <input name="year" type="number" value="{{ data.year or '' }}" inputmode="numeric">
+    </label>
+    <label>{{ _("Language") }}
+      <input name="language" value="{{ data.language or '' }}" placeholder="de, en, …" maxlength="10">
+    </label>
+    <label>{{ _("Format") }}
+      <select name="format">
+        <option value="">–</option>
+        {% for fmt in FORMATS %}<option value="{{ fmt }}" {% if data.format == fmt %}selected{% endif %}>{{ _(fmt) }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>{{ _("Pages") }}
+      <input name="pages" type="number" value="{{ data.pages or '' }}" inputmode="numeric">
+    </label>
+    <label>{{ _("Edition") }}
+      <input name="edition" value="{{ data.edition or '' }}">
+    </label>
+    <label>{{ _("Copies") }}
+      <input name="copies" type="number" min="1" value="{{ data.copies or 1 }}" inputmode="numeric">
+    </label>
+    <label>{{ _("Reading age") }}
+      <select name="age_group_id">
+        <option value="">–</option>
+        {% for a in age_groups %}<option value="{{ a.id }}" {% if data.age_group_id == a.id %}selected{% endif %}>{{ a.label(lang) }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>{{ _("Exact minimum age") }}
+      <input name="min_age" type="number" min="0" max="99" value="{{ data.min_age or '' }}" placeholder="{{ _('e.g. 10') }}" inputmode="numeric">
+    </label>
+  </div>
+
+  <fieldset class="genre-picker">
+    <legend>{{ _("Genres") }}{% if suggested_note %} <small class="muted">{{ suggested_note }}</small>{% endif %}</legend>
+    <input type="search" placeholder="{{ _('Filter genres…') }}" data-genre-filter aria-label="{{ _('Filter genres…') }}">
+    <div class="genre-tree">{{ genre_checkboxes(tree, tree.roots, selected_genres, lang, open_genres) }}</div>
+  </fieldset>
+
+  <label>{{ _("Description") }}
+    <textarea name="description" rows="4">{{ data.description or '' }}</textarea>
+  </label>
+  <label>{{ _("Notes") }}
+    <textarea name="notes" rows="2">{{ data.notes or '' }}</textarea>
+  </label>
+
+  <div class="actions sticky-actions">
+    <button type="submit">{% if duplicates %}{{ _("Save anyway") }}{% else %}{{ _("Save") }}{% endif %}</button>
+    <a href="{{ '/books/' ~ book.id if book else ('/scan?rapid=1' if rapid else '/') }}" role="button" class="secondary outline">{{ _("Cancel") }}</a>
+  </div>
+</form>
+{% endblock %}

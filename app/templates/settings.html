@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Settings") }} · {{ _("Bookshelf") }}{% endblock %}
+{% block content %}
+<h1>{{ _("Settings") }}</h1>
+
+<nav class="tabs">
+  <a href="/genres" role="button" class="secondary outline small">{{ _("Genres") }}</a>
+  <a href="/age-groups" role="button" class="secondary outline small">{{ _("Reading-age groups") }}</a>
+  <a href="#data" role="button" class="secondary outline small">{{ _("Export & import") }}</a>
+</nav>
+
+<article>
+  <h3>{{ _("Language") }}</h3>
+  <p>{% for code, name in LANGUAGES.items() %}<a href="/lang/{{ code }}?next=/settings" role="button" class="{{ '' if code == lang else 'secondary outline' }} small">{{ name }}</a> {% endfor %}</p>
+</article>
+
+<article>
+  <h3>{{ _("Photo recognition") }}</h3>
+  <p>{{ _("Text recognition (Tesseract)") }}: {% if ocr_ok %}<span class="chip ok">{{ _("available") }}</span>{% else %}<span class="chip error">{{ _("not installed") }}</span>{% endif %}</p>
+  <form method="post" action="/settings/recognition">
+    <label class="switch">
+      <input type="checkbox" role="switch" name="auto_accept" value="1" {% if auto_accept %}checked{% endif %}>
+      {{ _("Add confident matches automatically (otherwise they wait in Review for one tap)") }}
+    </label>
+
+    <h4>{{ _("Gemini fallback") }}</h4>
+    {% if gemini_configured %}
+    <label class="switch">
+      <input type="checkbox" role="switch" name="gemini_enabled" value="1" {% if gemini_enabled %}checked{% endif %}>
+      {{ _("Ask Gemini automatically about photos that local recognition could not match") }}
+    </label>
+    <p class="small">{{ _("Used today: {used} of {budget} requests (model {model}).", used=gemini_used, budget=gemini_budget, model=gemini_model) }}</p>
+    {% else %}
+    <input type="hidden" name="gemini_enabled" value="">
+    <p class="small">{{ _("Not configured. Add BOOKSHELF_GEMINI_API_KEY (from Google AI Studio) to /etc/bookshelf/bookshelf.env and restart the services.") }}</p>
+    {% endif %}
+    <p class="flash flash-warn small">{{ _("Privacy: when Gemini is used, the cropped photo of that book is sent to Google. On the free tier, Google may use submitted images to improve its products.") }}</p>
+    <button type="submit">{{ _("Save") }}</button>
+  </form>
+</article>
+
+<article id="data">
+  <h3>{{ _("Export & import") }}</h3>
+  <p>{{ _("{n} books in the catalog.", n=book_count) }}</p>
+  <p><a href="/export.csv" role="button" class="secondary">{{ _("Download CSV") }}</a> <a href="/export.json" role="button" class="secondary">{{ _("Download JSON") }}</a></p>
+  <form method="post" action="/import" enctype="multipart/form-data">
+    <label>{{ _("Import a CSV or JSON export") }}<input type="file" name="file" accept=".csv,.json,text/csv,application/json" required></label>
+    <label><input type="checkbox" name="skip_existing" value="1" checked> {{ _("Skip books whose ISBN is already in the catalog") }}</label>
+    <button type="submit" class="secondary">{{ _("Import") }}</button>
+  </form>
+  <h4>{{ _("Backups") }}</h4>
+  {% if backups %}
+  <ul>{% for name, size in backups %}<li>{{ name }} <small class="muted">({{ (size / 1024)|round(1) }} KB)</small></li>{% endfor %}</ul>
+  {% else %}<p class="muted small">{{ _("No database backups yet. They are created every night on the server.") }}</p>{% endif %}
+  <p class="muted small">{{ _("Scan photos are deleted {n} days after all their books were reviewed.", n=retention_days) }}</p>
+</article>
+
+<article>
+  <h3>{{ _("Phone setup") }}</h3>
+  <p class="small">{{ _("For live barcode scanning, the phone must trust this server's certificate.") }}</p>
+  {% if ca_available %}<p><a href="/ca.crt" role="button" class="secondary">{{ _("Download certificate") }}</a></p>{% endif %}
+  <p class="small muted">{{ _("iPhone: open the downloaded profile in Settings, install it, then enable it under General → About → Certificate Trust Settings. Android: Settings → Security → Install certificate → CA certificate.") }}</p>
+  <p class="small muted">{{ _("To use it like an app, choose “Add to Home Screen” in the browser menu.") }}</p>
+</article>
+
+<article>
+  <h3>{{ _("Change password") }}</h3>
+  <form method="post" action="/settings/password" class="grid-2">
+    <label>{{ _("Current password") }}<input type="password" name="current" autocomplete="current-password" required></label>
+    <span></span>
+    <label>{{ _("New password") }}<input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
+    <label>{{ _("Repeat new password") }}<input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
+    <button type="submit" class="secondary">{{ _("Change password") }}</button>
+  </form>
+</article>
+
+<form method="post" action="/logout"><button type="submit" class="secondary outline">{{ _("Log out") }}</button></form>
+<p class="muted small">Bookshelf {{ version }}</p>
+{% endblock %}

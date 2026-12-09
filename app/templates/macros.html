@@ -1,0 +1,34 @@
+{% macro cover(book, size="m") -%}
+{% if book.cover_path %}
+<img class="cover cover-{{ size }}" src="/media/{{ book.cover_path }}" alt="" loading="lazy">
+{% else %}
+<div class="cover cover-{{ size }} cover-placeholder" aria-hidden="true"><span>{{ book.title[:40] }}</span></div>
+{% endif %}
+{%- endmacro %}
+
+{% macro genre_options(tree, nodes, selected, lang, depth=0) -%}
+{% for g in nodes %}
+<option value="{{ g.id }}" {% if selected == g.id %}selected{% endif %}>{{ "  " * depth }}{{ "· " if depth else "" }}{{ g.label(lang) }}</option>
+{% if depth < 2 %}{{ genre_options(tree, tree.children.get(g.id, []), selected, lang, depth + 1) }}{% endif %}
+{% endfor %}
+{%- endmacro %}
+
+{% macro genre_checkboxes(tree, nodes, selected, lang, open_ids) -%}
+<ul>
+{% for g in nodes %}
+  {% set kids = tree.children.get(g.id, []) %}
+  <li data-name="{{ (g.name ~ ' ' ~ (g.name_de or ''))|lower }}">
+    {% if kids %}
+    <details {% if g.id in open_ids %}open{% endif %}>
+      <summary><label><input type="checkbox" name="genre_ids" value="{{ g.id }}" {% if g.id in selected %}checked{% endif %}> {{ g.label(lang) }}</label></summary>
+      {{ genre_checkboxes(tree, kids, selected, lang, open_ids) }}
+    </details>
+    {% else %}
+    <label><input type="checkbox" name="genre_ids" value="{{ g.id }}" {% if g.id in selected %}checked{% endif %}> {{ g.label(lang) }}</label>
+    {% endif %}
+  </li>
+{% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro pct(value) -%}{{ (value * 100)|round|int }}%{%- endmacro %}

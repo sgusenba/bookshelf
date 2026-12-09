@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "macros.html" import genre_options %}
+{% block content %}
+<form id="filters" class="filters" method="get" action="/"
+      hx-get="/" hx-target="#results" hx-push-url="true"
+      hx-trigger="input changed delay:300ms from:#q, change">
+  <input type="search" id="q" name="q" value="{{ f.q }}" placeholder="{{ _('Search title, author, publisher, ISBN…') }}" aria-label="{{ _('Search') }}" autocomplete="off">
+  <details class="filter-more" {% if f.genre_id or f.age_group_id or f.language or f.format or f.year_from or f.year_to %}open{% endif %}>
+    <summary>{{ _("Filters & sorting") }}</summary>
+    <div class="grid-filters">
+      <label>{{ _("Genre") }}
+        <select name="genre">
+          <option value="">{{ _("All genres") }}</option>
+          {{ genre_options(tree, tree.roots, f.genre_id, lang) }}
+        </select>
+      </label>
+      <label>{{ _("Reading age") }}
+        <select name="age">
+          <option value="">{{ _("All ages") }}</option>
+          {% for a in age_groups %}<option value="{{ a.id }}" {% if f.age_group_id == a.id %}selected{% endif %}>{{ a.label(lang) }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>{{ _("Language") }}
+        <select name="language">
+          <option value="">{{ _("All") }}</option>
+          {% for l in languages %}<option value="{{ l }}" {% if f.language == l %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>{{ _("Format") }}
+        <select name="format">
+          <option value="">{{ _("All") }}</option>
+          {% for fmt in FORMATS %}<option value="{{ fmt }}" {% if f.format == fmt %}selected{% endif %}>{{ _(fmt) }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>{{ _("Year from") }}<input type="number" name="year_from" value="{{ f.year_from or '' }}" inputmode="numeric"></label>
+      <label>{{ _("Year to") }}<input type="number" name="year_to" value="{{ f.year_to or '' }}" inputmode="numeric"></label>
+      <label>{{ _("Sort by") }}
+        <select name="sort">
+          <option value="">{{ _("Default") }}</option>
+          {% for key, label in [("relevance", "Relevance"), ("title", "Title"), ("author", "Author"), ("year", "Year"), ("added", "Recently added")] %}
+          <option value="{{ key }}" {% if f.sort == key %}selected{% endif %}>{{ _(label) }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>{{ _("View") }}
+        <select name="view">
+          <option value="grid" {% if view == "grid" %}selected{% endif %}>{{ _("Covers") }}</option>
+          <option value="table" {% if view == "table" %}selected{% endif %}>{{ _("Table") }}</option>
+        </select>
+      </label>
+    </div>
+    <a href="/?view={{ view }}" role="button" class="secondary outline small">{{ _("Reset filters") }}</a>
+  </details>
+</form>
+<div id="results">{% include "books/_results.html" %}</div>
+{% endblock %}

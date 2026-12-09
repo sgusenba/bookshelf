@@ -19,13 +19,13 @@ This plan builds on [SPEC.md](SPEC.md). Each phase ends with something usable th
     deploy/         systemd units, Caddyfile template, lxc/ helper
     tests/
     install.sh
-    pyproject.toml  (+ uv/pip-tools lockfile)
+    pyproject.toml
   ```
 - Tooling: `ruff`, `pytest`, and GitHub Actions CI (lint + tests against a Postgres service container).
 - `install.sh` (idempotent): packages → user/dirs → clone/pull → venv → DB + extensions → env file → migrate → seed → systemd → Caddy.
 - `deploy/lxc/create-container.sh`: a Proxmox host-side helper (`pct create …` with the recommended sizes from SPEC §1.4) that starts the container and runs `install.sh` inside it.
 - Login (one user), health endpoint, base layout (mobile-first, PWA manifest).
-- i18n from day one: Babel/gettext, German + English translation files, language switch in the header.
+- i18n from day one: German dictionary keyed by the English text, language switch in the header.
 
 **Done when:** `install.sh` on a clean Debian container gives you a login page at `https://bookshelf.lan`, and re-running it updates the app.
 
@@ -37,7 +37,7 @@ This plan builds on [SPEC.md](SPEC.md). Each phase ends with something usable th
 - Build the genre seed: turn the Wikipedia list of writing genres into a hierarchical `seed/genres.yaml` (a one-time script; the result is reviewed and committed).
 - Age group seed and admin pages to edit genres and age groups.
 - Book form with author autocomplete, genre tree picker, cover upload and duplicate warning.
-- List/grid views, detail page, filters (genre incl. sub-genres, age group, language, format, year), and full-text + trigram search.
+- List/grid views, detail page, filters (genre incl. sub-genres, age group, language, format, year), and typo-tolerant trigram search.
 - CSV/JSON export and import.
 - Nightly `pg_dump` systemd timer.
 
@@ -50,7 +50,7 @@ This plan builds on [SPEC.md](SPEC.md). Each phase ends with something usable th
 - ISBN utils: checksum validation, ISBN-10 ↔ 13 conversion, EAN-13 prefix check (978/979).
 - Metadata providers behind one interface: Open Library, Google Books, DNB (SRU/MARC21). Queried in parallel, merged by field priority, and cached in `metadata_cache`.
 - Map API subjects/categories → genre taxonomy (keyword mapping table, suggestions only).
-- Live camera scanning page (zxing-js / `BarcodeDetector`), plus a photo-upload fallback decoded server-side with zxing-cpp.
+- Live camera scanning page (html5-qrcode / `BarcodeDetector`), plus a photo-upload fallback decoded server-side with zxing-cpp.
 - Rapid mode: scan → prefilled confirm card → save → camera reopens.
 - Retry queue for lookups that failed while offline.
 

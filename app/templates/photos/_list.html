@@ -1,0 +1,34 @@
+<div {% if busy %}hx-get="/photos" hx-trigger="every 4s" hx-target="#upload-list" hx-swap="innerHTML"{% endif %}>
+{% if not uploads %}
+<p class="muted">{{ _("No photos uploaded yet.") }}</p>
+{% endif %}
+<div class="upload-list">
+{% for u in uploads %}
+  {% set counts = {} %}
+  {% for d in u.detections %}{% set _x = counts.update({d.status: counts.get(d.status, 0) + 1}) %}{% endfor %}
+  <article class="upload-row">
+    <a href="/media/{{ u.image_path }}" target="_blank"><img src="/media/{{ u.image_path }}" alt="" loading="lazy"></a>
+    <div>
+      <strong>{{ _("Shelf") if u.mode == "shelf" else _("Cover") }}</strong> · <small>{{ u.created_at.strftime("%d.%m. %H:%M") }}</small><br>
+      {% if u.status == "queued" %}<span class="chip">{{ _("waiting") }}</span>
+      {% elif u.status == "processing" %}<span class="chip" aria-busy="true">{{ _("processing…") }}</span>
+      {% elif u.status == "failed" %}<span class="chip error">{{ _("failed") }}</span> <small class="muted">{{ u.error or "" }}</small>
+      {% else %}
+        {% if not u.detections %}<span class="muted">{{ _("No books found.") }}</span>{% endif %}
+        {% if counts.get("matched") %}<span class="chip ok">{{ _("{n} matched", n=counts["matched"]) }}</span>{% endif %}
+        {% if counts.get("needs_review") %}<span class="chip warn">{{ _("{n} unsure", n=counts["needs_review"]) }}</span>{% endif %}
+        {% if counts.get("no_match") %}<span class="chip error">{{ _("{n} not found", n=counts["no_match"]) }}</span>{% endif %}
+        {% if counts.get("accepted") %}<span class="chip">{{ _("{n} added", n=counts["accepted"]) }}</span>{% endif %}
+        {% if counts.get("matched") or counts.get("needs_review") or counts.get("no_match") %} <a href="/review">{{ _("Review") }} →</a>{% endif %}
+      {% endif %}
+      <div class="det-actions">
+        {% if u.status in ("failed", "done") %}
+        <form method="post" action="/photos/{{ u.id }}/retry"><button class="secondary outline small">{{ _("Process again") }}</button></form>
+        {% endif %}
+        <form method="post" action="/photos/{{ u.id }}/delete" onsubmit="return confirm('{{ _("Delete this photo and its open detections?") }}')"><button class="secondary outline small">{{ _("Delete") }}</button></form>
+      </div>
+    </div>
+  </article>
+{% endfor %}
+</div>
+</div>
