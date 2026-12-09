@@ -307,4 +307,36 @@ DE: dict[str, str] = {
     "Google rejected the key or the model: {error}": "Google hat den Schlüssel oder das Modell abgelehnt: {error}",
     "Google could not be reached, so the key was saved without a check.":
         "Google war nicht erreichbar, daher wurde der Schlüssel ungeprüft gespeichert.",
+    "local model": "lokales Modell",
+    "Local model": "Lokales Modell",
+    "local model is reading…": "lokales Modell liest…",
+    "asking Gemini…": "frage Gemini…",
+    "Ask local model": "Lokales Modell fragen",
+    "The local model is not installed or not running.": "Das lokale Modell ist nicht installiert oder läuft nicht.",
+    "Already queued for the local model.": "Schon für das lokale Modell eingereiht.",
+    "Queued for the local model. It runs on this server's CPU and can take a few minutes.":
+        "Für das lokale Modell eingereiht. Es läuft auf der CPU dieses Servers und kann einige Minuten brauchen.",
+    "Local image recognition": "Lokale Bilderkennung",
+    "A vision model running on this server reads photos that text recognition could not match, before Gemini is asked. Nothing leaves your network. It uses the CPU, so each photo takes a while; it runs in the background.":
+        "Ein Bildmodell auf diesem Server liest Fotos, die die Texterkennung nicht zuordnen konnte, bevor Gemini gefragt wird. Nichts verlässt dein Netzwerk. Es nutzt die CPU, daher dauert jedes Foto eine Weile; es läuft im Hintergrund.",
+    "Service (Ollama)": "Dienst (Ollama)",
+    "running": "läuft",
+    "not running": "läuft nicht",
+    "Install it on the server with: BOOKSHELF_LOCAL_AI=yes bookshelf-update":
+        "Auf dem Server installieren mit: BOOKSHELF_LOCAL_AI=yes bookshelf-update",
+    "in use": "in Verwendung",
+    "No model downloaded yet.": "Noch kein Modell heruntergeladen.",
+    "downloading {model}…": "lade {model} herunter…",
+    "not downloaded": "nicht heruntergeladen",
+    "Ask the local model automatically about photos that text recognition could not match":
+        "Lokales Modell automatisch nach Fotos fragen, die die Texterkennung nicht zuordnen konnte",
+    "Switched on, but the model is not downloaded yet.": "Eingeschaltet, aber das Modell ist noch nicht heruntergeladen.",
+    "Model to download": "Herunterzuladendes Modell",
+    "Download model": "Modell herunterladen",
+    "Other models: see ollama.com/library (vision models only).": "Weitere Modelle: siehe ollama.com/library (nur Bildmodelle).",
+    "Please enter a model name like {example}.": "Bitte einen Modellnamen wie {example} eingeben.",
+    "The local model service (Ollama) is not running on this server.": "Der Dienst für das lokale Modell (Ollama) läuft auf diesem Server nicht.",
+    "This model is already being downloaded.": "Dieses Modell wird schon heruntergeladen.",
+    "Downloading {model} in the background. This can take a while (several GB).":
+        "{model} wird im Hintergrund heruntergeladen. Das kann dauern (mehrere GB).",
 }

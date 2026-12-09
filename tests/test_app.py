@@ -251,11 +251,11 @@ def _noise_jpeg(seed: int) -> bytes:
 
 def _process(client, db, image: bytes, mode: str = "cover") -> ScanUpload:
     from app.services import jobs
-    from app.worker import run_job
+    from app.worker import VISION_KINDS, run_job
 
     db.commit()  # a fresh transaction, so the new job is not "in the future"
     client.post("/photos", data={"mode": mode}, files={"photos": ("p.jpg", image, "image/jpeg")})
-    job = jobs.claim(db)
+    job = jobs.claim(db, exclude=VISION_KINDS)
     run_job(db, job)
     db.expire_all()
     return db.get(ScanUpload, job.payload["upload_id"])
@@ -391,3 +391,123 @@ def test_gemini_can_be_configured_in_the_app(client, db, monkeypatch):
     db.expire_all()
     assert not gemini.configured(db) and not gemini.enabled(db)
     assert app_settings.get(db, "gemini_model") is None and app_settings.get(db, "gemini_daily_budget") is None
+
+
+# --- Local vision model (Ollama) ---------------------------------------------------------------
+
+def _fake_ollama(monkeypatch, *, running=True, models=("qwen3-vl:2b-instruct",)):
+    from app.recognition import local_vlm
+
+    st = local_vlm.Status(reachable=running, version="test", models={m: 2_000_000_000 for m in models})
+    monkeypatch.setattr(local_vlm, "status", lambda force=False: st)
+    return local_vlm
+
+
+def test_local_model_is_asked_before_gemini(client, db, offline_sources, monkeypatch):
+    from app.recognition import gemini
+    from app.recognition.gemini import GeminiBook
+    from app.services import app_settings, jobs
+    from app.worker import VISION_KINDS, run_job
+
+    _clean_scans(db)
+    local_vlm = _fake_ollama(monkeypatch)
+    app_settings.set_value(db, "gemini_api_key", "AIzaTestKey12345")
+    app_settings.set_value(db, "gemini_enabled", True)
+    monkeypatch.setattr(gemini, "recognize", lambda *a: (_ for _ in ()).throw(AssertionError("Gemini must wait")))
+    asked = []
+
+    def fake_local(db_, image_bytes):
+        asked.append(len(image_bytes))
+        return GeminiBook(title="Harry Potter und der Stein der Weisen", authors=["J. K. Rowling"], confidence=0.9)
+
+    monkeypatch.setattr(local_vlm, "recognize", fake_local)
+    monkeypatch.setattr("app.recognition.barcode.find_isbns", lambda img: [])
+    monkeypatch.setattr("app.recognition.ocr.available", lambda: False)
+    det = _process(client, db, _noise_jpeg(10)).detections[0]
+    assert det.status == "no_match"
+
+    # The main worker leaves the slow job to the vision worker
+    db.commit()
+    assert jobs.claim(db, exclude=VISION_KINDS) is None
+    job = jobs.claim(db, only=VISION_KINDS)
+    assert job.kind == "local_detection"
+    run_job(db, job)
+    db.expire_all()
+    det = db.get(ScanDetection, det.id)
+    assert asked and det.local_used and det.local_result["title"].startswith("Harry Potter")
+    assert det.status == "matched" and "Harry Potter" in det.candidates[0].title
+    assert not jobs.pending_exists(db, "gemini_detection", "detection_id", det.id)  # sure now: no Gemini needed
+    page = client.get("/review").text
+    assert "Local model" in page and "Ask local model" in page
+
+    app_settings.set_value(db, "gemini_api_key", None)
+    app_settings.set_value(db, "gemini_enabled", False)
+
+
+def test_unsure_after_local_model_goes_on_to_gemini(client, db, offline_sources, monkeypatch):
+    from app.recognition.gemini import GeminiBook
+    from app.services import app_settings, jobs
+    from app.worker import VISION_KINDS, run_job
+
+    _clean_scans(db)
+    local_vlm = _fake_ollama(monkeypatch)
+    monkeypatch.setattr(local_vlm, "recognize", lambda *a: GeminiBook(title="Unreadable", confidence=0.1))
+    app_settings.set_value(db, "gemini_api_key", "AIzaTestKey12345")
+    app_settings.set_value(db, "gemini_enabled", True)
+    monkeypatch.setattr("app.recognition.barcode.find_isbns", lambda img: [])
+    monkeypatch.setattr("app.recognition.ocr.available", lambda: False)
+    det = _process(client, db, _noise_jpeg(11)).detections[0]
+    db.commit()
+    run_job(db, jobs.claim(db, only=VISION_KINDS))
+    db.expire_all()
+    det = db.get(ScanDetection, det.id)
+    assert det.local_used and det.status in ("needs_review", "no_match")
+    assert jobs.pending_exists(db, "gemini_detection", "detection_id", det.id)
+    app_settings.set_value(db, "gemini_api_key", None)
+    app_settings.set_value(db, "gemini_enabled", False)
+
+
+def test_local_model_offline_retries_later(client, db, offline_sources, monkeypatch):
+    from app.services import jobs
+    from app.worker import VISION_KINDS, run_job
+
+    _clean_scans(db)
+    local_vlm = _fake_ollama(monkeypatch)
+
+    def down(*_a):
+        raise local_vlm.LocalUnavailable("Ollama is not reachable")
+
+    monkeypatch.setattr(local_vlm, "recognize", down)
+    monkeypatch.setattr("app.recognition.barcode.find_isbns", lambda img: [])
+    monkeypatch.setattr("app.recognition.ocr.available", lambda: False)
+    det = _process(client, db, _noise_jpeg(12)).detections[0]
+    db.commit()
+    job = jobs.claim(db, only=VISION_KINDS)
+    job_id = job.id
+    run_job(db, job)
+    db.expire_all()
+    job = db.get(Job, job_id)
+    assert job.status == "queued"  # postponed, not failed
+    assert not db.get(ScanDetection, det.id).local_used
+
+
+def test_local_model_settings(client, db, monkeypatch):
+    from app.services import app_settings, jobs
+
+    _fake_ollama(monkeypatch, running=False)
+    page = client.get("/settings").text
+    assert "Local image recognition" in page and "not running" in page
+
+    _fake_ollama(monkeypatch, models=("qwen3-vl:2b-instruct", "gemma3:4b"))
+    page = client.get("/settings").text
+    assert "gemma3:4b" in page and "in use" in page
+    client.post("/settings/local", data={"model": "gemma3:4b", "local_enabled": "1"})
+    db.expire_all()
+    assert app_settings.get(db, "local_model") == "gemma3:4b"
+    client.post("/settings/local/pull", data={"model": "qwen2.5vl:3b"})
+    assert jobs.pending_exists(db, "local_pull", "model", "qwen2.5vl:3b")
+    client.post("/settings/local/pull", data={"model": "bad name; rm -rf"})
+    assert not jobs.pending_exists(db, "local_pull", "model", "bad name; rm -rf")
+    client.post("/settings/local", data={"model": "", "local_enabled": "1"})
+    db.execute(delete(Job))
+    db.commit()

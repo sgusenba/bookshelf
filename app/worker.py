@@ -1,7 +1,11 @@
-"""Background worker: processes photo uploads, Gemini fallbacks, deferred lookups, housekeeping."""
+"""Background worker: processes photo uploads, Gemini fallbacks, deferred lookups, housekeeping.
+
+``bookshelf-worker --queue vision`` runs only the slow local-model jobs, so they never hold up uploads.
+"""
 
 from __future__ import annotations
 
+import argparse
 import logging
 import signal
 import time
@@ -15,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import session_factory
 from app.models import Job, MetadataCache, ScanUpload
-from app.recognition import pipeline
+from app.recognition import local_vlm, pipeline
 from app.recognition.gemini import QuotaExhausted
 from app.services import files, jobs
 
@@ -25,7 +29,10 @@ HANDLERS: dict[str, Callable[[Session, dict], None]] = {
     "process_upload": lambda db, p: pipeline.process_upload(db, p["upload_id"]),
     "gemini_detection": lambda db, p: pipeline.gemini_detection(db, p["detection_id"], p.get("manual", False)),
     "refresh_metadata": lambda db, p: pipeline.refresh_metadata(db, p["book_id"]),
+    "local_detection": lambda db, p: pipeline.local_detection(db, p["detection_id"], p.get("manual", False)),
+    "local_pull": lambda db, p: local_vlm.pull(p["model"]),
 }
+VISION_KINDS = frozenset({"local_detection", "local_pull"})
 
 
 def cleanup(db: Session) -> dict[str, int]:
@@ -80,6 +87,11 @@ def run_job(db: Session, job: Job) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(prog="bookshelf-worker")
+    parser.add_argument("--queue", choices=["main", "vision"], default="main",
+                        help="main: uploads, lookups, Gemini, cleanup; vision: the local model (slow)")
+    queue = parser.parse_args().queue
+    only, exclude = (VISION_KINDS, None) if queue == "vision" else (None, VISION_KINDS)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     stopping = False
 
@@ -91,14 +103,14 @@ def main() -> None:
     signal.signal(signal.SIGINT, stop)
     make_session = session_factory()
     last_cleanup = 0.0
-    log.info("worker started")
+    log.info("worker started (queue %s)", queue)
     while not stopping:
         try:
             with make_session() as db:
-                if time.monotonic() - last_cleanup > 3600:
+                if queue == "main" and time.monotonic() - last_cleanup > 3600:
                     log.info("cleanup: %s", cleanup(db))
                     last_cleanup = time.monotonic()
-                job = jobs.claim(db)
+                job = jobs.claim(db, only=only, exclude=exclude)
                 if job is None:
                     time.sleep(2)
                     continue

@@ -98,3 +98,11 @@ def offline_sources(monkeypatch):
         monkeypatch.setitem(metadata.SEARCH_PROVIDERS, source, fake_search if source == "dnb" else (lambda c, q, n: []))
     monkeypatch.setattr("app.services.files.download_cover", lambda url: None)
     return books
+
+
+@pytest.fixture(autouse=True)
+def no_local_model(monkeypatch):
+    """Tests never talk to a real Ollama (one may run on the test machine); tests that need it fake it."""
+    from app.recognition import local_vlm
+
+    monkeypatch.setattr(local_vlm, "status", lambda force=False: local_vlm.Status())

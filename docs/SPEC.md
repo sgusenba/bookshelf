@@ -167,7 +167,7 @@ The script is **idempotent**: running it again updates the app (pull, install de
 | Recognizer | Where | Cost | Notes |
 |---|---|---|---|
 | Tesseract OCR | local | free | **Default.** Good on covers, weak on stylised or vertical spine text. |
-| Local vision model (e.g. Qwen-VL via Ollama) | local | free | Much better on spines; slow on CPU, which is acceptable because processing is offline. Needs about 8 GB RAM for the container. |
+| Local vision model (Qwen3-VL via Ollama, built) | local | free | Reads covers and spines like Gemini, without anything leaving the network; slow on CPU (background job). Needs about 6 GB RAM for the container. |
 | Google Gemini API (free tier) | cloud | free within limits | Reads spines very well and can return title/author directly. Free-tier limits are small and not guaranteed; free-tier inputs may be used by Google to improve its products. |
 | OCR.space | cloud | free up to 25,000 requests/month | Plain OCR; 1 MB image limit. |
 | Google Cloud Vision | cloud | first 1,000 units/month free | Needs a billing account. |
@@ -227,7 +227,15 @@ Indexes: trigram GIN on `books.search_text` and `authors.name`; plain index on `
 | UI language | German and English. |
 | Users | One login. |
 | Host | Proxmox VE. |
-| Recognizers | Tesseract (local, default) + **Gemini API free tier** as a fallback for unsure detections. Other R7a recognizers are not built for now. |
+| Recognizers | Tesseract (local, default), then a **local vision model** (Ollama), then the **Gemini API free tier** for detections that are still unsure. Other R7a recognizers are not built for now. |
+
+### 4.0 Local vision model details
+
+- **Engine:** [Ollama](https://ollama.com) inside the same container (`ollama.service`, listening on 127.0.0.1 only), CPU only. Default model `qwen3-vl:2b-instruct` (about 2 GB, the smallest that answers directly; the plain `qwen3-vl` tags "think" first and are much slower); any Ollama vision model can be chosen or downloaded on the Settings page.
+- **When it runs:** for detections that Tesseract left as `needs_review` or `no_match` (switch on the Settings page, on by default once a model is installed), plus a manual "Ask local model" button. It runs **before** Gemini; Gemini is only asked if the detection is still unsure afterwards.
+- **What it gets / returns:** the crop, downscaled to 768 px, EXIF stripped; the same structured answer as Gemini (`title`, `authors`, `publisher`, `isbn`, `language`, `confidence`), which goes through the normal catalog search and scoring.
+- **Performance:** on a 4-core desktop CPU without GPU one photo takes tens of seconds. The jobs run in their own low-priority worker (`bookshelf-vision.service`, `bookshelf-worker --queue vision`), so uploads, lookups and Gemini are never held up. Ollama frees the model's memory 10 minutes after the last photo.
+- **Install:** `install.sh` installs a pinned Ollama release and the default model when the container has at least 5.5 GB RAM (`BOOKSHELF_LOCAL_AI=auto`), or when `BOOKSHELF_LOCAL_AI=yes`. `create-container.sh` creates a 4-core, 6 GB, 24 GB-disk container for this by default (`LOCAL_AI=no` for the small one).
 
 ### 4.1 Gemini recognizer details
 

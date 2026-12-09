@@ -9,6 +9,8 @@ from app.models import AppSetting
 DEFAULTS: dict[str, Any] = {
     "gemini_enabled": False,
     "auto_accept_matches": False,
+    # On by default: it only does something once the model is installed (install.sh does that).
+    "local_enabled": True,
 }
 
 

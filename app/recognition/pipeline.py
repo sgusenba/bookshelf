@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Book, ScanCandidate, ScanDetection, ScanUpload
-from app.recognition import barcode, gemini, ocr, segment
+from app.recognition import barcode, gemini, local_vlm, ocr, segment
 from app.recognition.scoring import classify, score_candidate
 from app.services import app_settings, files, jobs, metadata
 from app.services import books as booksvc
@@ -287,6 +287,8 @@ def merge_detections(db: Session, primary: ScanDetection, secondary: ScanDetecti
     primary.ocr_text = text
     if secondary.gemini_result and not primary.gemini_result:
         primary.gemini_result, primary.gemini_used = secondary.gemini_result, True
+    if secondary.local_result and not primary.local_result:
+        primary.local_result, primary.local_used = secondary.local_result, True
 
     words: list[str] = []
     for query in (primary.query, secondary.query):
@@ -313,32 +315,37 @@ def separate(det: ScanDetection) -> None:
 
 
 def after_detection(db: Session, detections: list[ScanDetection]) -> None:
-    """Auto-accept confident matches (if enabled) and queue Gemini for the unsure ones."""
+    """Auto-accept confident matches (if enabled); ask the vision fallbacks about the unsure ones.
+
+    Order: the local model first (nothing leaves the network), then Gemini if it is still unsure.
+    """
     auto = app_settings.get(db, "auto_accept_matches")
-    use_gemini = gemini.enabled(db)
+    use_local = local_vlm.enabled(db) if detections else False
+    use_gemini = gemini.enabled(db) if detections else False
     for det in detections:
         if det.status == "matched" and auto and det.candidates:
             accept_candidate(db, det, det.candidates[0])
-        elif det.status in ("needs_review", "no_match") and use_gemini and det.crop_path and not det.gemini_used:
+        elif det.status not in ("needs_review", "no_match") or not det.crop_path:
+            continue
+        elif use_local and not det.local_used:
+            if not jobs.pending_exists(db, "local_detection", "detection_id", det.id):
+                jobs.enqueue(db, "local_detection", {"detection_id": det.id}, max_attempts=3)
+        elif use_gemini and not det.gemini_used:
             if not jobs.pending_exists(db, "gemini_detection", "detection_id", det.id):
                 jobs.enqueue(db, "gemini_detection", {"detection_id": det.id}, max_attempts=3)
 
 
-def gemini_detection(db: Session, detection_id: int, manual: bool = False) -> None:
-    det = db.get(ScanDetection, detection_id)
-    if det is None or det.status in ("accepted", "rejected") or not det.crop_path:
-        return
-    if not gemini.configured(db) or (not manual and not gemini.enabled(db)):
-        return
+def _crop_jpeg(det: ScanDetection, max_side: int) -> bytes:
     with Image.open(files.abs_path(det.crop_path)) as img:
         img = img.convert("RGB")
-        img.thumbnail((1024, 1024))
+        img.thumbnail((max_side, max_side))
         buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=85)  # re-encoded: no EXIF leaves the network
-    result = gemini.recognize(db, buf.getvalue())
-    det.gemini_used = True
-    det.gemini_result = result.model_dump()
+        img.save(buf, "JPEG", quality=85)  # re-encoded: no EXIF leaves the process
+    return buf.getvalue()
 
+
+def _apply_vision(db: Session, det: ScanDetection, result: gemini.GeminiBook, source: str) -> None:
+    """Turn what a vision model read into scored candidates (always via the catalog search)."""
     scored: list[tuple[float, BookMeta]] = []
     text = " ".join(p for p in (result.title, result.subtitle, " ".join(result.authors)) if p)
     isbn13 = isbnlib.to_isbn13(result.isbn) if result.isbn else None
@@ -353,13 +360,45 @@ def gemini_detection(db: Session, detection_id: int, manual: bool = False) -> No
         scored += [(score_candidate(text, m), m) for m in found]
     if result.title and not scored:
         scored.append((round(0.6 * result.confidence, 3), BookMeta(
-            source="gemini", title=result.title, subtitle=result.subtitle, authors=result.authors,
+            source=source, title=result.title, subtitle=result.subtitle, authors=result.authors,
             publisher=result.publisher, language=result.language,
         )))
     if scored:
         _set_candidates(det, scored)
     db.commit()
     after_detection(db, [det])
+
+
+def gemini_detection(db: Session, detection_id: int, manual: bool = False) -> None:
+    det = db.get(ScanDetection, detection_id)
+    if det is None or det.status in ("accepted", "rejected", "merged") or not det.crop_path:
+        return
+    if not gemini.configured(db) or (not manual and not gemini.enabled(db)):
+        return
+    result = gemini.recognize(db, _crop_jpeg(det, 1024))
+    det.gemini_used = True
+    det.gemini_result = result.model_dump()
+    _apply_vision(db, det, result, "gemini")
+
+
+def local_detection(db: Session, detection_id: int, manual: bool = False) -> None:
+    det = db.get(ScanDetection, detection_id)
+    if det is None or det.status in ("accepted", "rejected", "merged") or not det.crop_path:
+        return
+    if not manual and not app_settings.get(db, "local_enabled"):
+        return
+    try:
+        result = local_vlm.recognize(db, _crop_jpeg(det, 768))
+    except local_vlm.LocalUnavailable as exc:
+        from datetime import UTC, datetime, timedelta
+
+        raise jobs.RetryLater(datetime.now(UTC) + timedelta(minutes=10), str(exc)) from exc
+    db.refresh(det)  # the user may have accepted it meanwhile (a run takes a while)
+    if det.status in ("accepted", "rejected", "merged"):
+        return
+    det.local_used = True
+    det.local_result = result.model_dump()
+    _apply_vision(db, det, result, "local")
 
 
 def full_meta(db: Session, cand: ScanCandidate) -> BookMeta:
