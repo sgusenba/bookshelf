@@ -1,0 +1,237 @@
+# Bookshelf – Specification
+
+A self-hosted web app to catalog a private book collection (≤ 5,000 books).
+It runs in an LXC container on the local network and works in desktop and mobile browsers.
+
+---
+
+## 1. Architecture
+
+### 1.1 Overview
+
+```
+ Phone / Desktop browser
+          │  HTTPS (needed for camera access)
+          ▼
+ ┌──────────────── LXC container (Debian) ────────────────┐
+ │  Caddy (reverse proxy, local TLS)                       │
+ │     │                                                   │
+ │     ▼                                                   │
+ │  Web app (FastAPI + server-rendered UI, HTMX)           │
+ │     │                 ▲                                 │
+ │     ▼                 │ jobs (Postgres queue)            │
+ │  PostgreSQL  ◄──── Worker (image recognition, lookups)  │
+ │                                                         │
+ │  /var/lib/bookshelf/images  (uploaded photos, covers)   │
+ └─────────────────────────────────────────────────────────┘
+          │ outbound HTTPS only
+          ▼
+ Open Library · Google Books · DNB (Deutsche Nationalbibliothek) · optional search API
+```
+
+### 1.2 Technology decisions
+
+| Area | Choice | Reason |
+|---|---|---|
+| Language | **Python 3.12+** | Best libraries for the image/OCR part (OpenCV, Tesseract, zxing-cpp, rapidfuzz). Also fine for a web app of this size. |
+| Web framework | **FastAPI** + Jinja2 templates + **HTMX** | Server-rendered pages are fast on phones and need no separate frontend build. HTMX adds interactivity without a SPA. |
+| CSS | Pico.css or Tailwind (prebuilt) | Responsive and mobile-first out of the box. |
+| Database | **PostgreSQL** (Debian's packaged version) | See §1.3. |
+| ORM / migrations | SQLAlchemy 2 + Alembic | Versioned schema; the install/update script runs migrations. |
+| Background jobs | Postgres-backed queue (`procrastinate`, or plain `SELECT … FOR UPDATE SKIP LOCKED`) | No Redis/RabbitMQ needed; one less service. |
+| Barcode (browser) | `zxing-js` / `html5-qrcode`, native `BarcodeDetector` where available | Live scanning from the phone camera. |
+| Barcode (server) | `zxing-cpp` (Python bindings) | Decodes barcodes from uploaded photos. Works when live scanning fails. |
+| OCR | Tesseract (`deu` + `eng` language packs); PaddleOCR as optional upgrade | Reads titles/authors from spines and covers. |
+| Reverse proxy / TLS | Caddy with `tls internal` | Browsers only allow camera access over HTTPS (or localhost). |
+| Process management | systemd units (`bookshelf-web`, `bookshelf-worker`) | Native to the container; no Docker needed. |
+
+### 1.3 Is PostgreSQL a good fit?
+
+**Yes.** 5,000 books is a tiny dataset for any database, so the choice comes down to features and convenience:
+
+- **Fuzzy search (`pg_trgm`)**: trigram similarity finds "Der Herr der Ringe" when the OCR reads "Der Herr der Rlnge". This matters for image recognition and for search in general.
+- **Full-text search** with German and English dictionaries, plus `unaccent` for umlauts.
+- **JSONB**: stores the raw API responses from Open Library, Google Books and DNB without needing a fixed schema for them.
+- **Job queue**: `SKIP LOCKED` lets Postgres act as the work queue for offline image processing, so no extra broker is needed.
+- **Reliable backups** with `pg_dump` on a systemd timer.
+
+The honest alternative is **SQLite**, which would also handle 5,000 books easily and needs no server process. Postgres is still the better choice here: you asked for it, the trigram/full-text features are directly useful, and the worker and web processes write at the same time, which Postgres handles more gracefully. Postgres only needs about 100–200 MB of RAM at this size.
+
+### 1.4 Hosting: LXC container recommendation
+
+The host is Proxmox VE. A helper script (`deploy/lxc/create-container.sh`, run on the Proxmox host) creates the container with these settings.
+
+| Setting | Recommendation |
+|---|---|
+| Template | **Debian 13 (trixie)**, or Debian 12 |
+| Type | Unprivileged container; no nesting needed (no Docker) |
+| CPU | 2 cores (OCR jobs benefit from 4) |
+| RAM | 2 GB (4 GB if PaddleOCR is enabled) |
+| Swap | 512 MB |
+| Disk | 16 GB root. Photos are ~1–3 MB each before downscaling and are stored resized, so 5,000 books plus scan photos fit in a few GB |
+| Network | Static IP or DHCP reservation, plus a local DNS name (e.g. `bookshelf.lan`) |
+| Backups | Proxmox vzdump of the container, plus the app's nightly `pg_dump` |
+
+### 1.5 Installation script
+
+`install.sh`, run as root inside a fresh container:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/sgusenba/bookshelf/main/install.sh)"
+```
+
+It will:
+
+1. Install system packages: `git`, `python3-venv`, `postgresql`, `postgresql-contrib`, `tesseract-ocr`, `tesseract-ocr-deu`, `tesseract-ocr-eng`, `libzbar0` / zxing deps, `caddy`.
+2. Create the system user `bookshelf`, plus `/opt/bookshelf` (code) and `/var/lib/bookshelf` (images, backups).
+3. Clone the GitHub repo (or `git pull` if it already exists).
+4. Create a Python venv and install dependencies from a lockfile.
+5. Create the Postgres role and database with a random password, and enable the `pg_trgm` and `unaccent` extensions.
+6. Write `/etc/bookshelf/bookshelf.env` (DB URL, secret key, optional API keys), but only on first run.
+7. Run Alembic migrations and seed the reference data (genres, age groups).
+8. Install and enable the systemd units for the web app, the worker and the backup timer.
+9. Configure Caddy with local TLS and print the URL plus how to trust the CA certificate on phones.
+10. Prompt for an admin password on first run.
+
+The script is **idempotent**: running it again updates the app (pull, install dependencies, migrate, restart).
+
+### 1.6 Mobile-friendliness
+
+- Mobile-first layouts. The scan page is a single big "Scan" button with the camera view filling the screen.
+- Live barcode scanning needs HTTPS, which is why Caddy uses local TLS. As a fallback, `<input type="file" accept="image/*" capture="environment">` opens the camera app and uploads the photo. This works even without a trusted certificate.
+- Batch photo upload: pick or take many spine/cover photos in one go and let the worker process them.
+- The app can be installed as a PWA (manifest + icons) so it opens like an app on the phone.
+
+### 1.7 Security
+
+- Local network only; no public exposure is expected.
+- One login (session cookie, argon2-hashed password). Multiple users are out of scope.
+- API keys (Google Books, optional vision/search providers) live in the env file, never in the repo.
+
+---
+
+## 2. Requirements
+
+### 2.1 Cataloging
+
+**R1 – Book record.** Each book has: title, subtitle, author(s), ISBN-10/13, publisher, publication year, language, edition, page count, format (hardcover / paperback / e-book / audiobook), cover image, description, genre(s), age group, notes, and the date it was added. Multiple copies of the same edition are allowed (copy count).
+
+**R2 – Genres.** Genres follow the [Wikipedia list of writing genres](https://en.wikipedia.org/wiki/List_of_writing_genres):
+- They are stored as a **hierarchical taxonomy** (e.g. *Fiction → Speculative fiction → Science fiction → Cyberpunk*) and seeded from a version-controlled seed file built from that list.
+- A book can have **several genres**.
+- Users can add, rename or merge genres in the UI.
+- Genre suggestions from the metadata APIs (subjects/categories) are mapped to the taxonomy where possible, and the user confirms them.
+
+**R3 – Age.** Each book gets a **target age group** (reading age):
+- Default groups: *0–3 (baby/toddler)*, *4–7 (picture books / early readers)*, *8–12 (middle grade)*, *13–17 (young adult)*, *Adult*, plus an optional exact min age (e.g. "ab 10").
+- The groups are editable.
+- Publication year is stored separately, so browsing by "how old the book is" is also possible.
+
+**R4 – Browse & search.** Full-text search across title, author, publisher and ISBN, with typo tolerance. Filters for genre (including sub-genres), age group, language, format and year. Sort by title, author, year or date added. Grid view with covers on mobile, table view on desktop.
+
+### 2.2 Adding books
+
+**R5 – Manual entry.** A form with all fields, author autocomplete, a genre picker and a cover upload. Duplicate detection warns when the same ISBN or a similar title+author already exists.
+
+**R6 – Add by ISBN.**
+- Type an ISBN, or scan an **EAN-13 barcode or QR code** with the phone camera (live) or from a photo.
+- Validate the ISBN checksum and convert ISBN-10 ↔ ISBN-13.
+- Look up the metadata in parallel from **Open Library**, **Google Books** and **DNB** (good for German-language books), then merge the results.
+- Show a prefilled form for confirmation. The user can adjust it, then save.
+- "Rapid mode": scan → confirm → next scan, for quickly cataloging a whole shelf.
+
+**R7 – Add by image (spine, cover or back).** Processing is **offline/asynchronous**; no live detection is needed.
+1. The user uploads one or many photos. A photo may show **one cover/back** or **a row of spines**.
+2. The worker processes each photo:
+   1. **Barcode first:** if an ISBN barcode is found (typically on the back), use the R6 lookup. This gives high confidence.
+   2. **Spine segmentation:** for shelf photos, split the image into individual spines (vertical edge/line detection; an optional ML model later).
+   3. **OCR** each spine/cover crop, trying rotations of 0/90/270°.
+   4. **Search:** query the metadata APIs with the OCR text (title/author). Optionally also query a web search (self-hosted SearXNG or a search API) to find ISBNs, then resolve them via R6.
+   5. **Rank candidates** by fuzzy similarity between the OCR text and each candidate's title/author, plus cover-image similarity (perceptual hash) where a cover is available.
+3. Each detection gets a **confidence score** and a status:
+   - `matched`: high confidence. Can be auto-accepted (configurable) or confirmed with one tap.
+   - `needs_review`: **flagged as unsure**. Shows the cropped image next to the **top 5 possible matches**. The user picks one, edits it, searches manually, or enters the book manually.
+   - `no_match`: nothing found. Offers manual entry with the OCR text prefilled.
+4. A **review queue** page lists all pending detections and works well on mobile (swipe/tap to accept).
+5. Original photos and crops are kept until the review is done, then cleaned up (configurable).
+
+**R7a – Pluggable recognizers.** Recognition runs behind one interface, so the engine is a setting:
+
+| Recognizer | Where | Cost | Notes |
+|---|---|---|---|
+| Tesseract OCR | local | free | **Default.** Good on covers, weak on stylised or vertical spine text. |
+| Local vision model (e.g. Qwen-VL via Ollama) | local | free | Much better on spines; slow on CPU, which is acceptable because processing is offline. Needs about 8 GB RAM for the container. |
+| Google Gemini API (free tier) | cloud | free within limits | Reads spines very well and can return title/author directly. Free-tier limits are small and not guaranteed; free-tier inputs may be used by Google to improve its products. |
+| OCR.space | cloud | free up to 25,000 requests/month | Plain OCR; 1 MB image limit. |
+| Google Cloud Vision | cloud | first 1,000 units/month free | Needs a billing account. |
+| Azure AI Vision (F0) | cloud | free tier, 20 calls/minute | Needs an Azure account. |
+
+Cloud recognizers are **off by default** and need an API key in the env file. Photos leave the network only when one is enabled. A recognizer can be used only as a fallback for detections that ended up `needs_review` or `no_match`.
+
+### 2.3 Later (not in the first pass)
+
+**R8 – Location.** Tag where a book is (room → shelf → row/position). The schema leaves room for a nullable `location_id`, but no UI is built for it yet.
+
+### 2.4 Non-functional requirements
+
+| ID | Requirement |
+|---|---|
+| N1 | Runs on Linux in an LXC container with the resources listed in §1.4. |
+| N2 | Pages load in < 1 s on the LAN for a 5,000-book catalog; search responds in < 200 ms. |
+| N3 | Image jobs run in the background; the UI stays usable. Target is < 30 s per spine photo on 2 cores. |
+| N4 | The app keeps working when external APIs are unreachable (manual entry still works; lookups are retried later). |
+| N5 | Nightly `pg_dump` backup with 14-day retention; CSV/JSON export and import of the whole catalog. |
+| N6 | The UI works on current mobile Safari and Chrome, with a 360 px minimum width. |
+| N7 | UI in German and English from the start, switchable per browser (default from the browser's language). All UI text lives in translation files (gettext/Babel). Book data itself is not translated. |
+
+---
+
+## 3. Data model (first pass)
+
+```
+books            id, title, subtitle, isbn13, isbn10, publisher_id, year, language,
+                 edition, pages, format, description, age_group_id, min_age,
+                 cover_image_path, copies, notes, location_id (NULL, future),
+                 created_at, updated_at, search_vector (tsvector)
+authors          id, name, sort_name
+book_authors     book_id, author_id, role (author/translator/illustrator), position
+publishers       id, name
+genres           id, name, parent_id, wikipedia_slug, sort_order
+book_genres      book_id, genre_id
+age_groups       id, name, min_age, max_age, sort_order
+metadata_cache   isbn, source, fetched_at, payload (JSONB)
+scan_uploads     id, image_path, uploaded_at, status
+scan_detections  id, upload_id, crop_path, kind (barcode/spine/cover),
+                 ocr_text, confidence, status (matched/needs_review/no_match/accepted/rejected),
+                 book_id (when accepted)
+scan_candidates  id, detection_id, source, isbn, title, authors, cover_url, score, payload (JSONB)
+users            id, username, password_hash
+```
+
+Indexes: trigram GIN on `books.title` and `authors.name`, GIN on `search_vector`, unique on `isbn13` (unless copies are tracked as separate rows).
+
+---
+
+## 4. Decisions
+
+| Topic | Decision |
+|---|---|
+| Age | Reading age (target audience). |
+| UI language | German and English. |
+| Users | One login. |
+| Host | Proxmox VE. |
+| Recognizers | Tesseract (local, default) + **Gemini API free tier** as a fallback for unsure detections. Other R7a recognizers are not built for now. |
+
+### 4.1 Gemini recognizer details
+
+- **When it runs:** only for detections that Tesseract left as `needs_review` or `no_match`, plus a manual "Ask Gemini" button in the review queue. This keeps usage well inside the free daily limit.
+- **What it gets:** the cropped spine/cover image (downscaled, ~1024 px longest side, EXIF stripped), never the full photo library.
+- **What it returns:** structured JSON: `title`, `authors`, `publisher`, `isbn` (if visible), `language`, `confidence`. This then goes through the normal candidate search and scoring (R7 step 2.4–2.5); Gemini's answer is never saved as a book without the lookup.
+- **Limits:** a configurable daily budget (default 20 requests/day, the lowest reported free limit) and requests-per-minute throttle in the worker. When the budget is used up, or on HTTP 429, jobs wait until the next day instead of failing.
+- **Model:** configurable (`GEMINI_MODEL`), defaulting to the current free-tier Flash model.
+- **Setup:** API key from Google AI Studio in `/etc/bookshelf/bookshelf.env` (`GEMINI_API_KEY`). With no key set, the recognizer is disabled and the app works as before.
+- **Privacy:** on the free tier, Google may use submitted images to improve its products. The settings page says this next to the on/off switch.
+
+## 5. Open questions
+
+None at the moment.
