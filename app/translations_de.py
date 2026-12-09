@@ -118,6 +118,12 @@ DE: dict[str, str] = {
     "Live scanning needs HTTPS. Use the photo button below instead.":
         "Live-Scannen braucht HTTPS. Nutze stattdessen den Foto-Knopf unten.",
     "Scan barcode": "Barcode scannen",
+    "The camera could not be started. Use the photo button below instead.":
+        "Die Kamera konnte nicht gestartet werden. Bitte den Foto-Knopf unten verwenden.",
+    "Barcode {code} is not an ISBN. Look for the barcode starting with 978 or 979.":
+        "Barcode {code} ist keine ISBN. Bitte den Barcode suchen, der mit 978 oder 979 beginnt.",
+    "Reading the barcode…": "Barcode wird gelesen …",
+    "Light": "Licht",
     "Stop camera": "Kamera stoppen",
     "Take a photo of the barcode": "Barcode fotografieren",
     "Or type the ISBN": "Oder ISBN eintippen",
