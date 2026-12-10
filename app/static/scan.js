@@ -122,9 +122,21 @@
     status.textContent = "✓ ISBN " + isbn;
     status.classList.add("scan-ok");
     stopCamera();
-    // Leave the flash visible for a moment, then hand the number to the app.
+    status.textContent = "✓ ISBN " + isbn + " · " + section.dataset.msgAdding;
+    // Leave the flash visible for a moment, then add the book right away.
     setTimeout(function () {
-      location.href = "/isbn?isbn=" + encodeURIComponent(isbn) + "&rapid=" + (rapid ? 1 : 0);
+      var form = document.createElement("form");
+      form.method = "post";
+      form.action = "/isbn/add";
+      [["isbn", isbn], ["rapid", rapid ? "1" : ""]].forEach(function (f) {
+        var input = document.createElement("input");
+        input.type = "hidden";
+        input.name = f[0];
+        input.value = f[1];
+        form.appendChild(input);
+      });
+      document.body.appendChild(form);
+      form.submit();
     }, 350);
   }
 

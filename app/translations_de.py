@@ -113,6 +113,8 @@ DE: dict[str, str] = {
     # Scanning
     "Add by ISBN": "Per ISBN hinzufügen",
     "Just added": "Gerade hinzugefügt",
+    "Added “{title}”.": "„{title}“ hinzugefügt.",
+    "Adding the book…": "Buch wird hinzugefügt…",
     "Camera access was blocked. Use the photo button below, or allow camera access for this site.":
         "Der Kamerazugriff wurde blockiert. Nutze den Foto-Knopf unten oder erlaube der Seite den Kamerazugriff.",
     "Live scanning needs HTTPS. Use the photo button below instead.":
