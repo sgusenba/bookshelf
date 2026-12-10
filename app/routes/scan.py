@@ -56,23 +56,65 @@ def isbn_lookup(request: Request, isbn: str = "", rapid: int = 0, db: Session = 
     return render_form(request, db, data, duplicates=duplicates, **extra)
 
 
-@router.post("/isbn/pending")
-def save_pending(request: Request, isbn: str = Form(...), rapid: str = Form(""),
-                 db: Session = Depends(get_db)):
-    isbn13 = isbnlib.to_isbn13(isbn)
-    if not isbn13:
-        return redirect("/scan")
+def _after_add(book: Book, rapid: bool):
+    return redirect(f"/scan?rapid=1&added={book.id}" if rapid else f"/books/{book.id}")
+
+
+def _save_pending(request: Request, db: Session, isbn13: str, rapid: bool):
     book = booksvc.create_book(db, booksvc.BookInput(title=f"ISBN {isbn13}", isbn=isbn13))
     book.metadata_pending = True
     jobs.enqueue(db, "refresh_metadata", {"book_id": book.id}, max_attempts=20, commit=False)
     db.commit()
     flash(request, tr(request)("Saved ISBN {isbn}. Details will be fetched when the sources are reachable.",
                                 isbn=isbn13), "success")
-    return redirect(f"/scan?rapid=1&added={book.id}" if rapid == "1" else f"/books/{book.id}")
+    return _after_add(book, rapid)
+
+
+@router.post("/isbn/pending")
+def save_pending(request: Request, isbn: str = Form(...), rapid: str = Form(""),
+                 db: Session = Depends(get_db)):
+    isbn13 = isbnlib.to_isbn13(isbn)
+    if not isbn13:
+        return redirect("/scan")
+    return _save_pending(request, db, isbn13, rapid == "1")
+
+
+def add_scanned(request: Request, db: Session, isbn: str, rapid: bool):
+    """A barcode was scanned: save the book straight away.
+
+    Falls back to the form only when it needs a person: no details were found,
+    or the library already has a book with this ISBN.
+    """
+    _ = tr(request)
+    isbn13 = isbnlib.to_isbn13(isbn)
+    if not isbn13:
+        flash(request, _("“{v}” is not a valid ISBN.", v=isbn), "error")
+        return redirect(f"/scan?rapid={int(rapid)}")
+    if booksvc.find_duplicates(db, isbn13, "", []):
+        return redirect(f"/isbn?isbn={isbn13}&rapid={int(rapid)}")
+
+    result = lookup_isbn(db, isbn13)
+    if result.meta is None:
+        if result.offline:
+            return _save_pending(request, db, isbn13, rapid)
+        return redirect(f"/isbn?isbn={isbn13}&rapid={int(rapid)}")
+
+    data = booksvc.BookInput.from_meta(result.meta, suggest_genre_ids(db, result.meta.subjects))
+    if data.validate():
+        return redirect(f"/isbn?isbn={isbn13}&rapid={int(rapid)}")
+    book = booksvc.create_book(db, data)
+    flash(request, _("Added “{title}”.", title=book.title), "success")
+    return _after_add(book, rapid)
+
+
+@router.post("/isbn/add")
+def isbn_add(request: Request, isbn: str = Form(...), rapid: str = Form(""),
+             db: Session = Depends(get_db)):
+    return add_scanned(request, db, isbn, rapid == "1")
 
 
 @router.post("/scan/photo")
-def scan_photo(request: Request, form: FormData = Depends(form_data)):
+def scan_photo(request: Request, form: FormData = Depends(form_data), db: Session = Depends(get_db)):
     _ = tr(request)
     rapid = form.get("rapid") == "1"
     data = uploaded_bytes(form, "photo")
@@ -90,4 +132,4 @@ def scan_photo(request: Request, form: FormData = Depends(form_data)):
         return redirect(f"/scan?rapid={int(rapid)}")
     if len(isbns) > 1:
         flash(request, _("Several barcodes found; using the first one ({isbn}).", isbn=isbns[0]), "info")
-    return redirect(f"/isbn?isbn={isbns[0]}&rapid={int(rapid)}")
+    return add_scanned(request, db, isbns[0], rapid)

@@ -109,6 +109,32 @@ def test_isbn_lookup_prefills_form(client, offline_sources):
     assert "please check" in r.text  # genre suggestions from subjects
 
 
+def test_scanned_isbn_is_added_immediately(client, db, offline_sources):
+    db.query(Book).filter(Book.isbn13 == "9783551551672").delete()
+    db.commit()
+    r = client.post("/isbn/add", data={"isbn": "3-551-55167-7", "rapid": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/scan?rapid=1&added=")
+    book_id = int(r.headers["location"].rsplit("=", 1)[-1])
+    db.expire_all()
+    book = db.get(Book, book_id)
+    assert book.title == "Harry Potter und der Stein der Weisen"
+    assert book.genres  # suggested from the subjects
+
+    # Scanning the same book again shows the form with the duplicate warning instead.
+    r = client.post("/isbn/add", data={"isbn": "9783551551672"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/isbn?isbn=9783551551672")
+    assert db.scalar(select(func.count(Book.id)).where(Book.isbn13 == "9783551551672")) == 1
+    db.delete(book)  # later tests expect this ISBN not to be in the library yet
+    db.commit()
+
+
+def test_scanned_isbn_without_details_opens_form(client, db, offline_sources):
+    r = client.post("/isbn/add", data={"isbn": "0131103628"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/isbn?isbn=9780131103627")
+    assert not db.scalar(select(Book).where(Book.isbn13 == "9780131103627"))
+
+
 def test_offline_lookup_saves_pending(client, db, monkeypatch):
     from app.services import metadata
 
